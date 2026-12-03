@@ -60,7 +60,18 @@ let gameKey=null,submitted=false,finishCalled=false,lastMsgId=0,lastEmoji=0,sel=
 })();
 async function loadMe(){const d=await q('players','select=*&id=eq.'+uid);me=d[0]||null}
 
-$('nickBtn').onclick=async()=>{try{await rpc('set_nickname',{p_nick:$('nick').value});await loadMe();goHome()}catch(e){}};
+$('nickBtn').onclick=async()=>{
+  const go=()=>api('rpc/set_nickname',{method:'POST',body:JSON.stringify({p_nick:$('nick').value})});
+  try{
+    try{await go()}catch(e){
+      if(ERR[e.message])throw e;
+      // onbekende fout: vaak een oude sessie van een verwijderde speler -> opnieuw inloggen en nog één keer proberen
+      sess=null;try{localStorage.removeItem('tik_sess')}catch(_){}
+      await go();
+    }
+    uid=sess.uid;await loadMe();goHome();
+  }catch(e){toast(ERR[e.message]||'Er ging iets mis, probeer opnieuw.')}
+};
 $('nick').onkeydown=e=>{if(e.key==='Enter')$('nickBtn').click()};
 
 /* ---------- home ---------- */
