@@ -51,10 +51,16 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .pad button{background:var(--s2);border:1px solid var(--bd);font-size:1.2rem;padding:12px 0}
 .shake{animation:sh .25s}
 @keyframes sh{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
-canvas{display:block;width:100%;max-width:340px;margin:0 auto;border-radius:var(--r);border:1px solid var(--bd);touch-action:none}
+canvas{display:block;width:100%;max-width:480px;margin:0 auto;border-radius:var(--r);border:1px solid var(--bd);touch-action:none}
 .emojis{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
 .emojis button{padding:6px 0;font-size:1.25rem;background:var(--s2);border:1px solid var(--bd)}
 .chat{height:130px;overflow-y:auto;background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:8px;margin-bottom:10px;display:flex;flex-direction:column;gap:3px}
 .chat b{color:var(--ac2);font-weight:600}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--s2);border:1px solid var(--bd);color:var(--tx);padding:10px 16px;border-radius:10px;max-width:90vw;z-index:9;box-shadow:0 8px 30px rgba(0,0,0,.4)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.tb{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0;font-size:.85rem}
+.tb i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+.tb .dead{opacity:.4;text-decoration:line-through}
+.ctl{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ctl button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;padding:16px 0;font-size:1.1rem;background:var(--s2);border:1px solid var(--bd)}
+.ctl button:last-child{grid-column:1/-1;background:var(--bad);border-color:var(--bad)}
