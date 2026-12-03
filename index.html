@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://*.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Arena – minigames</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <header><h1>Arena</h1>
+  <p class="sub">Vier minigames van 20 seconden. Maak een lobby, kies een spel en versla je vrienden.</p></header>
+
+  <div id="s-load" class="card">Verbinden…</div>
+
+  <div id="s-nick" class="card hidden">
+    <h3>Kies je nickname</h3>
+    <p class="sub">3–16 tekens: letters, cijfers en _. Je scores horen bij deze naam.</p>
+    <div class="row"><input id="nick" maxlength="16" placeholder="bijv. SnelleSam" autocomplete="off">
+    <button id="nickBtn">Opslaan</button></div>
+  </div>
+
+  <div id="s-home" class="hidden">
+    <h2>Top 3</h2>
+    <div id="top3" class="podium"></div>
+
+    <h2>Nieuwe lobby</h2>
+    <div class="card row"><input id="lname" maxlength="24" placeholder="Naam van de lobby" autocomplete="off">
+    <button id="createBtn">Maak</button></div>
+
+    <h2>Join met code</h2>
+    <div class="card row"><input id="jcode" maxlength="5" placeholder="CODE" autocomplete="off" style="text-transform:uppercase">
+    <button id="joinBtn" class="alt">Join</button></div>
+
+    <h2>Open lobbies</h2>
+    <div id="lobbies"></div>
+    <p class="sub" id="me"></p>
+  </div>
+
+  <div id="s-lobby" class="hidden">
+    <div class="card">
+      <div class="row between">
+        <div><h3 id="lTitle"></h3><small class="sub">Deel de code</small></div>
+        <div class="code" id="lCode"></div>
+      </div>
+    </div>
+
+    <div id="pick" class="picks"></div>
+
+    <div id="gameBox" class="card hidden">
+      <div class="stat"><span id="gName"></span><span id="gTime">–</span><span class="pts" id="gTaps">0</span></div>
+      <div id="stage"></div>
+    </div>
+
+    <div class="card">
+      <h3>Spelers</h3><div id="players" style="margin-top:10px"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="startBtn" class="hidden">Start spel</button>
+        <button id="rematchBtn" class="hidden">Nog een ronde</button>
+        <button id="leaveBtn" class="alt">Verlaat lobby</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom:10px">Emoji-chat</h3>
+      <div id="chat" class="chat"></div>
+      <div id="pad" class="emojis"></div>
+    </div>
+  </div>
+</div>
+<div id="toast" class="hidden" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
