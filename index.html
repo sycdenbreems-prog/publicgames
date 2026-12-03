@@ -110,6 +110,8 @@ let db, userId, code = "", isOwner = false, currentTurn = null;
 let pollHandle = null, timerHandle = null, secondsLeft = 60;
 let strokes = [], activeStroke = null, submitted = false;
 let resultsLoading = false, quizChains = [], quizIndex = 0, quizScore = 0, quizAnswered = false, quizOptions = [];
+let myChainId = null;
+let quizFinished = false;
 let quizFinished = false;
 let myNickname = localStorage.getItem("sketchChainNickname") || "";
 
@@ -383,6 +385,10 @@ await call("start_game", {
 }
 async function checkGame(){
   const turn=await call("get_my_turn",{p_code:code});
+ if (turn.chain_id) {
+  myChainId = turn.chain_id;
+  localStorage.setItem("sketchChain_" + code, myChainId);
+}
   if(turn.status==="finished"){await showResults();return;}
   if(turn.status==="waiting"){return;}
   show("game");
@@ -485,7 +491,11 @@ async function submitDrawing(blank=false){
 $("submitBtn").onclick=()=>submitDrawing(false);
 
 async function showResults() {
-  if (resultsLoading || quizFinished) return;
+  if (resultsLoading || quizFinished || localStorage.getItem("sketchChainQuizDone_" + code) === "true") {
+  quizFinished = true;
+  show("results");
+  return;
+}
 
   resultsLoading = true;
   stopPolling();
@@ -495,14 +505,17 @@ async function showResults() {
   try {
     const allChains = await call("get_results", {p_code: code});
 
-    quizChains = allChains.filter(chain =>
-      String(chain.owner).trim().toLowerCase() === myNickname.trim().toLowerCase()
+    myChainId = myChainId || localStorage.getItem("sketchChain_" + code);
+
+    const ownChain = allChains.find(chain =>
+      String(chain.id || chain.chain_id) === String(myChainId)
     );
 
-    if (quizChains.length !== 1) {
-      throw new Error("Je eigen tekenketen kon niet worden gevonden. Controleer de nickname en get_results.");
+    if (!ownChain) {
+      throw new Error("Je eigen tekenketen kon niet worden gevonden.");
     }
 
+    quizChains = [ownChain];
     quizIndex = 0;
     quizScore = 0;
     quizAnswered = false;
@@ -575,6 +588,8 @@ async function retryPhotoQuiz(){
   await renderPhotoQuizQuestion();
 }
 function showFinalReveal(){
+  quizFinished = true;
+  localStorage.setItem("sketchChainQuizDone_" + code, "true");
   quizFinished = true;
   show("results");$("resultChains").innerHTML="";
   const score=document.createElement("div");score.className="notice";
