@@ -110,6 +110,8 @@ let db, userId, code = "", isOwner = false, currentTurn = null;
 let pollHandle = null, timerHandle = null, secondsLeft = 60;
 let strokes = [], activeStroke = null, submitted = false;
 let resultsLoading = false, quizChains = [], quizIndex = 0, quizScore = 0, quizAnswered = false, quizOptions = [];
+let quizFinished = false;
+let myNickname = localStorage.getItem("sketchChainNickname") || "";
 
 function message(text, error=false) {
   const el=$("globalMessage"); el.textContent=text; el.classList.remove("hidden");
@@ -361,8 +363,20 @@ async function startGame(){
     const lobby=await call("get_lobby",{p_code:code});
     if(lobby.members.length<2) throw new Error("Er zijn minimaal 2 spelers nodig.");
     message("Willekeurige foto's ophalen…");
-    const photos=await fetchPhotos(lobby.members.length);
-    await call("start_game",{p_code:code,p_photos:photos});
+const photos = await fetchPhotos(lobby.members.length);
+
+const uniquePhotos = [...new Map(
+  photos.map(photo => [photo.url, photo])
+).values()];
+
+if (uniquePhotos.length !== lobby.members.length) {
+  throw new Error("Niet genoeg verschillende foto's gevonden. Probeer opnieuw.");
+}
+
+await call("start_game", {
+  p_code: code,
+  p_photos: uniquePhotos
+});
     clearMessage(); await checkGame();
   }catch(e){message(e.message,true);}
   finally{$("startBtn").disabled=false;}
@@ -470,21 +484,36 @@ async function submitDrawing(blank=false){
 }
 $("submitBtn").onclick=()=>submitDrawing(false);
 
-async function showResults(){
-  if(resultsLoading) return;
-  resultsLoading=true;
+async function showResults() {
+  if (resultsLoading || quizFinished) return;
+
+  resultsLoading = true;
   stopPolling();
-  if(timerHandle)clearInterval(timerHandle);
-  try{
-    quizChains=await call("get_results",{p_code:code});
-    if(!Array.isArray(quizChains) || !quizChains.length) throw new Error("Er zijn nog geen resultaten beschikbaar.");
-    quizIndex=0;quizScore=0;quizAnswered=false;
+
+  if (timerHandle) clearInterval(timerHandle);
+
+  try {
+    const allChains = await call("get_results", {p_code: code});
+
+    quizChains = allChains.filter(chain =>
+      String(chain.owner).trim().toLowerCase() === myNickname.trim().toLowerCase()
+    );
+
+    if (quizChains.length !== 1) {
+      throw new Error("Je eigen tekenketen kon niet worden gevonden. Controleer de nickname en get_results.");
+    }
+
+    quizIndex = 0;
+    quizScore = 0;
+    quizAnswered = false;
+
     await startPhotoQuiz();
-  }catch(e){
-    message(e.message,true);
+
+  } catch(e) {
+    message(e.message, true);
     $("quizRetryBtn").classList.remove("hidden");
-  }finally{
-    resultsLoading=false;
+  } finally {
+    resultsLoading = false;
   }
 }
 async function startPhotoQuiz(){
@@ -546,6 +575,7 @@ async function retryPhotoQuiz(){
   await renderPhotoQuizQuestion();
 }
 function showFinalReveal(){
+  quizFinished = true;
   show("results");$("resultChains").innerHTML="";
   const score=document.createElement("div");score.className="notice";
   score.textContent=`Fotoraadronde: ${quizScore} van de ${quizChains.length} goed geraden.`;
@@ -582,6 +612,7 @@ async function resetLocal(){
     currentTurn=null;
     submitted=false;
     resultsLoading=false;
+    quizFinished = false;
     quizChains=[];
     quizIndex=0;
     quizScore=0;
@@ -597,14 +628,18 @@ async function resetLocal(){
 $("createBtn").onclick=async()=>{
   if(!db){$("homeMessage").textContent="Supabase is nog niet verbonden. Wacht even of vernieuw de pagina.";$("homeMessage").classList.remove("hidden");return;}
   try{
-    const result=await call("create_party",{p_nickname:$("createNick").value.trim()});
+    myNickname = $("createNick").value.trim();
+    localStorage.setItem("sketchChainNickname", myNickname);
+    const result = await call("create_party", {p_nickname: myNickname});
     await enterLobby(result.code);
   }catch(e){$("homeMessage").textContent=e.message;$("homeMessage").classList.remove("hidden");}
 };
 $("joinBtn").onclick=async()=>{
   if(!db){$("homeMessage").textContent="Supabase is nog niet verbonden. Wacht even of vernieuw de pagina.";$("homeMessage").classList.remove("hidden");return;}
   try{
-    const result=await call("join_party",{p_code:$("joinCode").value.trim(),p_nickname:$("joinNick").value.trim()});
+    myNickname = $("joinNick").value.trim();
+    localStorage.setItem("sketchChainNickname", myNickname);
+    const result = await call("join_party", {p_code: $("joinCode").value.trim(), p_nickname: myNickname});
     await enterLobby(result.code);
   }catch(e){$("homeMessage").textContent=e.message;$("homeMessage").classList.remove("hidden");}
 };
