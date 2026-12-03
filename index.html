@@ -179,62 +179,182 @@ function stopPolling(){if(pollHandle)clearInterval(pollHandle);pollHandle=null;}
   Dit is veel strenger dan volledig willekeurige Wikimedia-bestanden.
   De bestandsnaam wordt ook op ongewenste termen gecontroleerd.
 */
-const SAFE_PHOTO_CATEGORIES = [
-  "Category:Featured pictures of landscapes",
-  "Category:Featured pictures of domestic animals",
-  "Category:Featured pictures of flowers",
-  "Category:Featured pictures of architecture",
-  "Category:Featured pictures of food"
+
+// GRATIS OPENBARE FOTO-API'S — GEEN API-SLEUTELS
+
+const PHOTO_TOPICS = [
+  "animals", "architecture", "cars", "computers",
+  "flowers", "landscapes", "people", "cities",
+  "food", "sports", "space", "science",
+  "airplanes", "trains", "ships", "nature",
+  "art", "furniture", "technology", "insects",
+  "mountains", "buildings", "vehicles", "objects"
 ];
+
 const BLOCKED_PHOTO_WORDS = [
-  "nude","naked","porn","sex","erotic","fetish","breast","genital",
-  "blood","gore","corpse","dead body","wound","injury","autopsy",
-  "weapon","gun","rifle","pistol","war crime","execution","suicide",
-  "drug","cocaine","heroin","marijuana","cannabis"
+  "nude", "naked", "porn", "sexual", "erotic",
+  "blood", "gore", "corpse", "violence",
+  "weapon", "firearm", "drug", "cocaine",
+  "heroin", "suicide", "self harm"
 ];
-function photoTitleAllowed(title){
-  const value=String(title||"").replace(/^File:/i,"").toLowerCase().replace(/[_-]+/g," ");
-  return !BLOCKED_PHOTO_WORDS.some(word=>value.includes(word));
-}
-function shuffle(items){
-  const a=[...items];
-  for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+
+function shuffle(items) {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
   return a;
 }
-async function fetchPhotos(count, excludedUrls=[]){
-  const excluded=new Set(excludedUrls);
-  const requests=SAFE_PHOTO_CATEGORIES.map(async category=>{
-    const params=new URLSearchParams({
-      action:"query",generator:"categorymembers",gcmtitle:category,
-      gcmtype:"file",gcmlimit:"50",prop:"imageinfo",
-      iiprop:"url|extmetadata",iiurlwidth:"1000",format:"json",origin:"*"
-    });
-    const res=await fetch("https://commons.wikimedia.org/w/api.php?"+params.toString());
-    if(!res.ok) return [];
-    const json=await res.json();
-    return Object.values(json.query?.pages||{});
-  });
-  const groups=await Promise.all(requests);
-  const seen=new Set(), candidates=[];
-  for(const page of shuffle(groups.flat())){
-    const info=page.imageinfo?.[0], url=info?.thumburl||info?.url||"";
-    if(!info || !/^https:\/\//i.test(url) || !/^image\/(jpeg|png|webp)$/i.test(info.mime||"")) continue;
-    if(!photoTitleAllowed(page.title) || excluded.has(url) || seen.has(url)) continue;
-    seen.add(url);
-    const meta=info.extmetadata||{};
-    const clean=v=>(v?.value||"").replace(/<[^>]*>/g,"").replace(/\s+/g," ").trim().slice(0,250);
-    candidates.push({
-      url,title:page.title||"Wikimedia Commons",
-      author:clean(meta.Artist)||"Onbekende maker",
-      license:clean(meta.LicenseShortName)||"Licentie op Wikimedia Commons",
-      page:info.descriptionurl||"https://commons.wikimedia.org/"
-    });
-  }
-  if(candidates.length<count){
-    throw new Error("Er zijn niet genoeg foto's uit de veilige fotocategorieën gevonden. Probeer het opnieuw.");
-  }
-  return shuffle(candidates).slice(0,count);
+
+function photoAllowed(photo) {
+  const text = [
+    photo.title,
+    photo.description,
+    photo.author,
+    ...(photo.tags || [])
+  ].join(" ").toLowerCase();
+
+  return !BLOCKED_PHOTO_WORDS.some(word =>
+    text.includes(word)
+  );
 }
+
+async function fetchOpenverse(topic) {
+  const params = new URLSearchParams({
+    q: topic,
+    mature: "false",
+    page_size: "20"
+  });
+
+  const response = await fetch(
+    "https://api.openverse.org/v1/images/?" + params
+  );
+
+  if (!response.ok) return [];
+
+  const data = await response.json();
+
+  return (data.results || []).map(photo => ({
+    url: photo.thumbnail || photo.url,
+    title: photo.title || "Openbare afbeelding",
+    author: photo.creator || "Onbekende maker",
+    license: photo.license || "Open licentie",
+    page: photo.foreign_landing_url || photo.url,
+    description: photo.description || "",
+    tags: (photo.tags || []).map(t => t.name || "")
+  })).filter(photo =>
+    photo.url &&
+    photo.url.startsWith("https://") &&
+    photoAllowed(photo)
+  );
+}
+
+async function fetchCommons(topic) {
+  const params = new URLSearchParams({
+    action: "query",
+    generator: "search",
+    gsrsearch: topic,
+    gsrnamespace: "6",
+    gsrlimit: "30",
+    prop: "imageinfo",
+    iiprop: "url|extmetadata",
+    iiurlwidth: "1000",
+    format: "json",
+    origin: "*"
+  });
+
+  const response = await fetch(
+    "https://commons.wikimedia.org/w/api.php?" + params
+  );
+
+  if (!response.ok) return [];
+
+  const data = await response.json();
+
+  return Object.values(data.query?.pages || {}).map(page => {
+    const info = page.imageinfo?.[0];
+    const meta = info?.extmetadata || {};
+
+    const clean = value =>
+      (value?.value || "")
+        .replace(/<[^>]*>/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+
+    return {
+      url: info?.thumburl || info?.url || "",
+      title: page.title || "Wikimedia Commons",
+      author: clean(meta.Artist) || "Onbekende maker",
+      license: clean(meta.LicenseShortName) || "Commons-licentie",
+      page: info?.descriptionurl || "",
+      description: clean(meta.ImageDescription),
+      tags: []
+    };
+  }).filter(photo =>
+    photo.url.startsWith("https://") &&
+    photoAllowed(photo)
+  );
+}
+
+async function fetchPhotos(count, excludedUrls = []) {
+  const excluded = new Set(excludedUrls);
+  const found = new Map();
+  const topics = shuffle(PHOTO_TOPICS);
+
+  // Eerst Openverse proberen
+  for (const topic of topics) {
+    if (found.size >= count) break;
+
+    try {
+      const photos = await fetchOpenverse(topic);
+
+      shuffle(photos).forEach(photo => {
+        if (
+          found.size < count &&
+          !excluded.has(photo.url) &&
+          !found.has(photo.url)
+        ) {
+          found.set(photo.url, photo);
+        }
+      });
+    } catch (error) {
+      console.warn("Openverse tijdelijk niet beschikbaar:", error);
+    }
+  }
+
+  // Wikimedia Commons als extra openbare bron
+  if (found.size < count) {
+    for (const topic of topics) {
+      if (found.size >= count) break;
+
+      try {
+        const photos = await fetchCommons(topic);
+
+        shuffle(photos).forEach(photo => {
+          if (
+            found.size < count &&
+            !excluded.has(photo.url) &&
+            !found.has(photo.url)
+          ) {
+            found.set(photo.url, photo);
+          }
+        });
+      } catch (error) {
+        console.warn("Commons tijdelijk niet beschikbaar:", error);
+      }
+    }
+  }
+
+  if (found.size < count) {
+    throw new Error(
+      `Er zijn maar ${found.size} geschikte foto's gevonden. Probeer opnieuw.`
+    );
+  }
+
+  return shuffle([...found.values()]).slice(0, count);
+}
+
 async function startGame(){
   $("startBtn").disabled=true;
   try{
