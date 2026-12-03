@@ -80,16 +80,8 @@ function goHome(){
 }
 async function refreshHome(){
   try{
-    const since=encodeURIComponent(new Date(Date.now()-3600e3).toISOString());
-    const [top,ls]=await Promise.all([
-      q('players','select=nickname,total_score,best_score&order=total_score.desc&limit=3'),
-      q('lobbies','select=id,code,name,max_players&status=eq.waiting&created_at=gt.'+since+'&order=created_at.desc&limit=20')
-    ]);
+    const top=await q('players','select=nickname,total_score,best_score&order=total_score.desc&limit=3');
     $('top3').innerHTML=top.length?top.map((p,i)=>`<div class="pod"><div class="rk">${i+1}</div><div class="nm">${esc(p.nickname)}</div><div class="sc">${p.total_score}</div><small class="sub">beste: ${p.best_score}</small></div>`).join(''):'<div class="card" style="grid-column:1/-1">Nog geen scores. Wees de eerste!</div>';
-    const counts={};
-    if(ls.length){const lp=await q('lobby_players','select=lobby_id&lobby_id=in.('+ls.map(x=>x.id).join(',')+')');lp.forEach(r=>counts[r.lobby_id]=(counts[r.lobby_id]||0)+1)}
-    $('lobbies').innerHTML=ls.length?ls.map(x=>`<div class="item"><div><b>${esc(x.name)}</b><br><small>${counts[x.id]||0}/${x.max_players} spelers · ${esc(x.code)}</small></div><button data-c="${esc(x.code)}">Join</button></div>`).join(''):'<p class="sub">Geen open lobbies. Maak er zelf een!</p>';
-    $('lobbies').querySelectorAll('button').forEach(b=>b.onclick=()=>joinCode(b.dataset.c));
     $('me').textContent=me?`Jij speelt als ${me.nickname} · totaal ${me.total_score} punten`:'';
   }catch(e){}
 }
