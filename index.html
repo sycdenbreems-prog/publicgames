@@ -3,17 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://*.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://*.supabase.co wss://*.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark">
-<title>Arena – minigames</title>
+<title>Arena – Tank-maze</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236366f1'/></svg>">
 <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div class="wrap">
   <header><h1>Arena</h1>
-  <p class="sub">Vier minigames van 20 seconden. Maak een lobby, kies een spel en versla je vrienden.</p></header>
+  <p class="sub">Tank-maze: één groot spel. Schiet je vrienden uit het doolhof, de meeste kills winnen.</p></header>
 
   <div id="s-load" class="card">Verbinden…</div>
 
@@ -47,10 +47,8 @@
       </div>
     </div>
 
-    <div id="pick" class="picks"></div>
-
     <div id="gameBox" class="card hidden">
-      <div class="stat"><span id="gName"></span><span id="gTime">–</span><span class="pts" id="gTaps">0</span></div>
+      <div class="stat"><span id="gName">Tank-maze</span><span id="gTime">–</span><span class="pts" id="gTaps">0</span></div>
       <div id="stage"></div>
     </div>
 
