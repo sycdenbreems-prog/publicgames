@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src https: data:; connect-src https://*.supabase.co wss://*.supabase.co https://api.openverse.org https://commons.wikimedia.org https://picsum.photos https://pixabay.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Sketch Chain</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--line:#293653;--text:#f4f6fb;--muted:#aab5cc;--accent:#78e0c1;--blue:#8ca8ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#172443,#0b1020 55%);color:var(--text);font:16px/1.45 system-ui,Segoe UI,sans-serif;min-height:100vh}
+main{width:min(980px,100%);margin:auto;padding:22px 16px 50px}.brand{font-weight:900;letter-spacing:.08em;color:var(--accent);font-size:13px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px}.pill{border:1px solid var(--line);border-radius:99px;padding:7px 12px;color:var(--muted);font-size:13px}
+h1{font-size:clamp(30px,6vw,48px);line-height:1.05;margin:8px 0 12px}h2{margin:0 0 12px;font-size:23px}p{color:var(--muted)}.panel{background:rgba(21,29,50,.94);border:1px solid var(--line);border-radius:20px;padding:22px;margin:14px 0;box-shadow:0 14px 40px #0002}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.field{display:block;width:100%;padding:13px 14px;margin:8px 0 12px;border:1px solid var(--line);border-radius:12px;background:#0d1528;color:var(--text);font:inherit;min-width:0}
+button{border:0;border-radius:12px;padding:12px 17px;background:var(--accent);color:#082019;font-weight:800;font:inherit;font-weight:800;cursor:pointer}button.secondary{background:#263452;color:var(--text);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;flex-wrap:wrap}.hidden{display:none!important}.muted{color:var(--muted)}.notice{padding:12px 14px;background:#1c2943;border:1px solid var(--line);border-radius:12px;margin:12px 0}.error{color:#ffb1b1}.players{display:flex;flex-wrap:wrap;gap:8px}.player{padding:8px 12px;border-radius:99px;background:#24324e;border:1px solid var(--line)}
+#canvasWrap{background:#fff;border-radius:14px;overflow:hidden;touch-action:none}canvas{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.toolbar input[type=color]{width:42px;height:40px;padding:3px;background:#0d1528;border:1px solid var(--line);border-radius:9px}.toolbar input[type=range]{width:110px}.preview{max-width:100%;max-height:300px;object-fit:contain;background:white;border-radius:12px;display:block;margin:10px auto}.step{background:#0e172b;border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}.step img{max-width:100%;max-height:240px;display:block;margin:8px auto;border-radius:8px}.step canvas{max-width:100%;background:white;border-radius:8px}.small{font-size:13px}.photo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:16px 0}.photo-choice{background:#0d1528;color:var(--text);border:1px solid var(--line);padding:8px;border-radius:14px;text-align:left;min-width:0}.photo-choice img{width:100%;height:125px;object-fit:cover;border-radius:9px;background:#fff;display:block}.photo-choice span{display:block;text-align:center;padding:7px 2px 2px;font-weight:800}.photo-choice:disabled{opacity:1}.photo-choice.correct{border:3px solid #78e0c1}.photo-choice.wrong{border:3px solid #ff8c8c}.quiz-drawing{background:#fff;border-radius:14px;padding:8px;margin:12px 0;overflow:hidden}.quiz-drawing canvas{max-width:100%;height:auto;display:block;margin:auto}.quiz-status{font-weight:800;margin:12px 0}.nick-note{font-size:13px;color:var(--muted);margin-top:8px}.timer{font-size:24px;font-weight:900;color:var(--accent)}.footer{margin-top:30px;text-align:center;color:#71809d;font-size:12px}a{color:var(--blue)}
+</style>
+</head>
+<body>
+<main>
+ <div class="top"><div class="brand">SKETCH CHAIN</div><div class="pill" id="connection">Verbinden…</div></div>
+
+ <section id="home">
+  <h1>Een tekening.<br>Steeds een nieuwe kopie.</h1>
+  <p>Iedereen tekent dezelfde keten verder. Hoe herkenbaar blijft de originele foto?</p>
+  <div class="grid">
+   <div class="panel">
+    <h2>Lobby aanmaken</h2>
+    <input id="createNick" class="field" maxlength="20" placeholder="Jouw nickname" autocomplete="off"><div class="nick-note">Deze nickname wordt gebruikt in deze party.</div>
+    <button id="createBtn">Maak lobby</button>
+   </div>
+   <div class="panel">
+    <h2>Meedoen</h2>
+    <input id="joinNick" class="field" maxlength="20" placeholder="Jouw nickname" autocomplete="off"><div class="nick-note">Je nickname geldt alleen binnen de party die je joint.</div>
+    <input id="joinCode" class="field" maxlength="8" placeholder="Lobbycode" autocomplete="off">
+    <button id="joinBtn">Join lobby</button>
+   </div>
+  </div>
+  <div id="homeMessage" class="notice hidden"></div>
+ </section>
+
+ <section id="lobby" class="hidden">
+  <div class="panel">
+   <div class="muted small">LOBBYCODE</div><h1 id="lobbyCode">--------</h1>
+   <p>Deel deze code met de andere spelers.</p>
+   <h2>Spelers <span id="playerCount" class="muted"></span></h2>
+   <div id="players" class="players"></div><div class="nick-note">Iedere speler verschijnt hier met de nickname die bij deze party is ingesteld.</div>
+   <div class="notice" id="lobbyInfo">Minimaal 2 spelers. Maximaal 12.</div>
+   <div class="actions"><button id="startBtn" class="hidden">Start spel</button><button id="leaveBtn" class="secondary">Terug naar start</button></div>
+  </div>
+ </section>
+
+ <section id="game" class="hidden">
+  <div class="panel">
+   <div class="top"><div class="pill" id="roundLabel">Ronde</div><div class="timer" id="timer">60</div></div>
+   <h2 id="gameTitle">Teken de afbeelding na</h2>
+   <p id="gameHelp">Je krijgt de afbeelding van de vorige speler. Maak jouw eigen versie.</p>
+   <div id="inputImage"></div>
+   <div id="drawingArea" class="hidden">
+    <div class="toolbar">
+     <label class="small">Kleur <input type="color" id="color" value="#111111"></label>
+     <label class="small">Dikte <input type="range" id="width" min="2" max="24" value="6"></label>
+     <button class="secondary" id="undoBtn">Ongedaan</button>
+     <button class="secondary" id="clearBtn">Wissen</button>
+    </div>
+    <div id="canvasWrap"><canvas id="board" width="1000" height="700"></canvas></div>
+    <div class="actions" style="margin-top:14px"><button id="submitBtn">Tekening inleveren</button></div>
+   </div>
+   <div id="waitingArea" class="notice hidden">Je tekening is ingeleverd. Wachten op de andere spelers…</div>
+  </div>
+ </section>
+
+ <section id="quiz" class="hidden">
+  <div class="panel">
+   <div class="top"><div class="pill" id="quizProgress">Tekening 1</div><div class="pill">Laatste ronde</div></div>
+   <h1>Welke foto was het origineel?</h1>
+   <p>Bekijk de laatste tekening en kies uit 10 foto's.</p>
+   <div id="quizDrawing" class="quiz-drawing"></div>
+   <div id="photoChoices" class="photo-grid"></div>
+   <div id="quizStatus" class="quiz-status"></div>
+   <div class="actions">
+    <button id="quizNextBtn" class="hidden">Bekijk de onthulling</button>
+    <button id="quizRetryBtn" class="secondary hidden">Opnieuw proberen</button>
+   </div>
+  </div>
+ </section>
+
+ <section id="results" class="hidden">
+  <h1>De onthulling!</h1><p>Bekijk hoe jouw tekenketen is veranderd.</p>
+  <div id="resultChains"></div>
+  <button id="againBtn" class="secondary">Terug naar start</button>
+ </section>
+ <div id="globalMessage" class="notice hidden"></div>
+ <div class="footer">Sketch Chain · Foto's via Openverse, Wikimedia Commons en Picsum · Geen account nodig</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+"use strict";
+const SUPABASE_URL = "https://wpalfkrqzwwpkujheunv.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_qRazZEOrUdMLHBC_KMeiWQ_C1FpT9nY";
+/* OPTIONEEL: gratis Pixabay-sleutel (pixabay.com/api/docs) voor nog meer variatie. Leeg laten mag. */
+const PIXABAY_KEY = "";
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try{ return localStorage.getItem(k); }catch{ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch{} },
+  del(k){ try{ localStorage.removeItem(k); }catch{} }
+};
+
+let db, userId, code = "", isOwner = false, currentTurn = null;
+let pollHandle = null, polling = false, timerHandle = null, secondsLeft = 60;
+let strokes = [], activeStroke = null, submitted = false;
+let resultsLoading = false, quizChains = [], quizIndex = 0, quizScore = 0, quizAnswered = false;
+let quizOptions = [], quizCorrect = -1, quizFinished = false, myChainId = null;
+
+/* ---------- Veiligheidshelpers ---------- */
+const clip = (s,n) => String(s ?? "").replace(/[\u0000-\u001f\u007f<>]/g," ").replace(/\s+/g," ").trim().slice(0,n);
+function safeUrl(u){
+  try{ const x = new URL(String(u)); return x.protocol === "https:" ? x.href : null; }catch{ return null; }
+}
+function cleanPhoto(p){
+  const url = safeUrl(p?.url);
+  if(!url) return null;
+  return {
+    url,
+    title: clip(p.title,120) || "Foto",
+    author: clip(p.author,80) || "Onbekende maker",
+    license: clip(p.license,40) || "Open licentie",
+    page: safeUrl(p.page) || url
+  };
+}
+function cleanNick(s){ return clip(s,20); }
+function cleanCode(s){ return String(s||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,8); }
+function el(tag, props={}, ...kids){
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  kids.forEach(k => e.append(k));
+  return e;
+}
+function photoImg(photo, cls, alt){
+  const img = el("img", {className:cls||"", alt:alt||"Foto", loading:"lazy", referrerPolicy:"no-referrer"});
+  img.src = photo.url;
+  return img;
+}
+function sourceLink(photo){
+  const a = el("a", {className:"small", textContent:"Bekijk bron en licentie", target:"_blank", rel:"noopener noreferrer nofollow"});
+  a.href = photo.page;
+  return a;
+}
+
+/* ---------- UI ---------- */
+function message(text, error=false){
+  const m = $("globalMessage"); m.textContent = text; m.classList.remove("hidden"); m.classList.toggle("error", error);
+}
+function clearMessage(){ $("globalMessage").classList.add("hidden"); }
+function homeMsg(text){ $("homeMessage").textContent = text; $("homeMessage").classList.remove("hidden"); }
+function show(section){
+  ["home","lobby","game","quiz","results"].forEach(id => $(id).classList.toggle("hidden", id !== section));
+}
+function clearTimer(){ if(timerHandle){ clearInterval(timerHandle); timerHandle = null; } }
+
+async function call(name,args={}){
+  if(!db) throw new Error("Supabase is nog niet verbonden. Vernieuw de pagina en controleer je internetverbinding.");
+  const {data,error} = await db.rpc(name,args);
+  if(error) throw new Error(error.message || "Er ging iets mis.");
+  return data;
+}
+
+async function ensureLogin(){
+  let {data:{session}} = await db.auth.getSession();
+  if(!session){
+    const {data,error} = await db.auth.signInAnonymously();
+    if(error) throw error;
+    session = data.session;
+  }
+  userId = session.user.id;
+  $("connection").textContent = "Verbonden";
+  const previous = await call("get_my_party");
+  if(previous?.code){ await enterLobby(previous.code); }
+}
+async function enterLobby(newCode){
+  code = cleanCode(newCode);
+  show("lobby");
+  await refreshLobby();
+  startPolling();
+}
+async function refreshLobby(){
+  const data = await call("get_lobby",{p_code:code});
+  isOwner = !!data.is_owner;
+  $("lobbyCode").textContent = clip(data.code,8);
+  const members = Array.isArray(data.members) ? data.members : [];
+  $("playerCount").textContent = `(${members.length}/12)`;
+  $("players").replaceChildren(...members.map(m =>
+    el("span",{className:"player", textContent: clip(m.nickname,20) + (m.is_owner ? " · host" : "")})));
+  $("startBtn").classList.toggle("hidden", !isOwner || data.status !== "waiting");
+  $("lobbyInfo").textContent = data.status === "waiting" ? "Minimaal 2 spelers. De host kan het spel starten." : "Het spel is gestart.";
+  if(data.status === "playing") await checkGame();
+  if(data.status === "finished") await showResults();
+}
+function startPolling(){
+  stopPolling();
+  pollHandle = setInterval(async () => {
+    if(polling || !code) return;
+    polling = true;
+    try{
+      if(!$("lobby").classList.contains("hidden")) await refreshLobby();
+      else if(!$("game").classList.contains("hidden")) await checkGame();
+    }catch(e){ message(e.message,true); }
+    finally{ polling = false; }
+  },1800);
+}
+function stopPolling(){ if(pollHandle) clearInterval(pollHandle); pollHandle = null; }
+
+/* ---------- Foto's: filters + meerdere gratis bronnen ---------- */
+const PHOTO_TOPICS = [
+ "dog","cat","horse","bird","fish","butterfly","insect","elephant","lion","cow","sheep","frog","owl","monkey","penguin",
+ "flower","tree","forest","mountain","beach","river","waterfall","desert","island","lake","sunset","snow","volcano","field",
+ "bridge","castle","church","windmill","lighthouse","house","skyscraper","street","market","station","tower","farm",
+ "car","bicycle","train","airplane","ship","boat","tractor","bus","motorcycle","helicopter",
+ "bread","fruit","vegetable","cake","coffee","pizza","cheese","soup",
+ "chair","clock","lamp","bottle","guitar","piano","tool","toy","camera","telescope","shoe","hat","book","bell",
+ "football","tennis","skating","sailing","cycling","swimming",
+ "moon","planet","telescope","microscope","rocket","robot","statue","sculpture","painting","pottery"
+];
+const BLOCKED_WORDS = [
+ "nude","naked","nsfw","porn","sex","erotic","fetish","bdsm","lingerie","bikini","topless","breast","genital","stripper","prostitut",
+ "blood","gore","corps","dead body","violen","murder","kill","terror","bomb","execution","hanged","torture","massacre","war crime",
+ "weapon","firearm","gun","rifle","pistol","cocaine","heroin","drug","cigarette","smoking","alcohol drunk",
+ "suicide","self harm","skull","nazi","swastika","hitler","isis",
+ "naakt","seks","erotisch","bloed","wapen","moord","lijk","drugs","zelfmoord"
+];
+const BLOCK_RE = new RegExp("\\b(?:" + BLOCKED_WORDS.map(w => w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|") + ")", "i");
+const BAD_TITLE_RE = /\b(logo|flag|vlag|map|kaart|diagram|coat of arms|wapen|screenshot|scan|poster|stamp|postzegel|icon|chart|graph|document|cover|banner|signature|text|table)\b/i;
+const BAD_FILE_RE = /\.(svg|gif|pdf|tiff?|djvu|ogg|webm|ogv|stl)(\?|$)/i;
+
+function shuffle(items){
+  const a = [...items];
+  for(let i=a.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]] = [a[j],a[i]]; }
+  return a;
+}
+const rand = (min,max) => Math.floor(Math.random()*(max-min+1))+min;
+function photoAllowed(p, extra=""){
+  const text = [p.title,p.description,p.author,extra,...(p.tags||[])].join(" ");
+  if(BLOCK_RE.test(text)) return false;
+  if(BAD_TITLE_RE.test(p.title||"")) return false;
+  if(BAD_FILE_RE.test(p.url||"")) return false;
+  return !!safeUrl(p.url);
+}
+async function getJson(url){
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 9000);
+  try{
+    const r = await fetch(url,{signal:ctrl.signal,referrerPolicy:"no-referrer"});
+    if(!r.ok) return null;
+    return await r.json();
+  }catch{ return null; }
+  finally{ clearTimeout(t); }
+}
+
+async function fetchOpenverse(topic){
+  const params = new URLSearchParams({q:topic,mature:"false",category:"photograph",page_size:"20",page:String(rand(1,4))});
+  const data = await getJson("https://api.openverse.org/v1/images/?" + params);
+  return (data?.results||[])
+    .filter(p => (p.width||800) >= 400 && (p.height||600) >= 300)
+    .map(p => ({
+      url:p.thumbnail || p.url, title:p.title, author:p.creator, license:p.license ? "CC " + String(p.license).toUpperCase() : "",
+      page:p.foreign_landing_url || p.url, description:"", tags:(p.tags||[]).map(t => t.name||"")
+    })).filter(p => photoAllowed(p));
+}
+async function fetchCommons(topic){
+  const params = new URLSearchParams({
+    action:"query",generator:"search",gsrsearch:topic + " filetype:bitmap",gsrnamespace:"6",gsrlimit:"20",gsroffset:String(rand(0,60)),
+    prop:"imageinfo",iiprop:"url|extmetadata|mime|size",iiurlwidth:"800",format:"json",origin:"*"
+  });
+  const data = await getJson("https://commons.wikimedia.org/w/api.php?" + params);
+  const clean = v => String(v?.value||"").replace(/<[^>]*>/g,"").replace(/\s+/g," ").trim();
+  return Object.values(data?.query?.pages||{}).map(page => {
+    const info = page.imageinfo?.[0]; const meta = info?.extmetadata||{};
+    if(!info || info.mime !== "image/jpeg" || (info.width||0) < 500 || (info.height||0) < 350) return null;
+    return {
+      url:info.thumburl || info.url, title:String(page.title||"").replace(/^File:/,"").replace(/\.\w+$/,"").replace(/_/g," "),
+      author:clean(meta.Artist), license:clean(meta.LicenseShortName) || "Commons-licentie", page:info.descriptionurl,
+      description:clean(meta.ImageDescription), tags:[]
+    };
+  }).filter(p => p && photoAllowed(p, clean(null)));
+}
+async function fetchPicsum(){
+  const data = await getJson(`https://picsum.photos/v2/list?page=${rand(1,30)}&limit=30`);
+  return (Array.isArray(data)?data:[]).filter(p => /^\d+$/.test(String(p.id))).map(p => ({
+    url:`https://picsum.photos/id/${p.id}/800/560`, title:"Foto " + p.id, author:p.author, license:"Unsplash-licentie", page:p.url, description:"", tags:[]
+  }));
+}
+async function fetchPixabay(topic){
+  if(!PIXABAY_KEY) return [];
+  const params = new URLSearchParams({key:PIXABAY_KEY,q:topic,image_type:"photo",safesearch:"true",per_page:"20",page:String(rand(1,3))});
+  const data = await getJson("https://pixabay.com/api/?" + params);
+  return (data?.hits||[]).map(h => ({
+    url:h.webformatURL, title:h.tags, author:h.user, license:"Pixabay-licentie", page:h.pageURL, description:"", tags:String(h.tags||"").split(",")
+  })).filter(p => photoAllowed(p));
+}
+
+async function fetchPhotos(count, excludedUrls=[]){
+  const excluded = new Set(excludedUrls.map(u => safeUrl(u)).filter(Boolean));
+  const found = new Map(); const titles = new Set();
+  const sources = [fetchOpenverse, fetchCommons, fetchPicsum, ...(PIXABAY_KEY ? [fetchPixabay] : [])];
+  const topics = shuffle(PHOTO_TOPICS);
+  let ti = 0;
+  for(let round=0; round<6 && found.size<count; round++){
+    const jobs = [];
+    for(let i=0;i<8;i++){
+      const src = sources[(round*8+i) % sources.length];
+      jobs.push(src(topics[ti++ % topics.length]));
+    }
+    const results = await Promise.allSettled(jobs);
+    for(const r of results){
+      if(r.status !== "fulfilled") continue;
+      // maximaal 2 foto's per bron-aanroep voor meer variatie
+      let taken = 0;
+      for(const raw of shuffle(r.value)){
+        if(found.size >= count || taken >= 2) break;
+        const p = cleanPhoto(raw);
+        if(!p || excluded.has(p.url) || found.has(p.url)) continue;
+        const tk = p.title.toLowerCase();
+        if(titles.has(tk)) continue;
+        titles.add(tk); found.set(p.url,p); taken++;
+      }
+    }
+  }
+  if(found.size < count) throw new Error(`Er zijn maar ${found.size} geschikte foto's gevonden. Probeer opnieuw.`);
+  return shuffle([...found.values()]).slice(0,count);
+}
+
+/* ---------- Spel ---------- */
+async function startGame(){
+  $("startBtn").disabled = true;
+  try{
+    const lobby = await call("get_lobby",{p_code:code});
+    const n = lobby.members.length;
+    if(n < 2) throw new Error("Er zijn minimaal 2 spelers nodig.");
+    message("Willekeurige foto's ophalen…");
+    const photos = await fetchPhotos(n);
+    await call("start_game",{p_code:code,p_photos:photos});
+    clearMessage();
+    await checkGame();
+  }catch(e){ message(e.message,true); }
+  finally{ $("startBtn").disabled = false; }
+}
+async function checkGame(){
+  const turn = await call("get_my_turn",{p_code:code});
+  if(!turn) return;
+  if(turn.chain_id){ myChainId = turn.chain_id; store.set("sketchChain_"+code, String(myChainId)); }
+  if(turn.status === "finished"){ await showResults(); return; }
+  if(turn.status === "waiting") return;
+  show("game");
+  const total = Number(turn.total_rounds)||0, round = Number(turn.round)||0;
+  if(turn.status === "submitted"){
+    currentTurn = null;
+    $("drawingArea").classList.add("hidden"); $("inputImage").replaceChildren(); $("waitingArea").classList.remove("hidden");
+    $("gameTitle").textContent = "Netjes ingeleverd!";
+    $("gameHelp").textContent = "Wachten tot iedereen klaar is. De volgende ronde start automatisch.";
+    $("roundLabel").textContent = `Ronde ${round}/${total}`;
+    startTimer(turn.deadline_at); return;
+  }
+  if(currentTurn?.chain_id === turn.chain_id && currentTurn?.round === turn.round && !submitted){
+    startTimer(turn.deadline_at); return;
+  }
+  currentTurn = turn; submitted = false; strokes = [];
+  $("roundLabel").textContent = `Ronde ${round} van ${total}`;
+  const isPhoto = turn.input?.type === "photo";
+  $("gameTitle").textContent = isPhoto ? "Teken deze internetfoto na" : "Teken de vorige tekening na";
+  $("gameHelp").textContent = "Je hebt 60 seconden. Teken wat je ziet, niet wat je denkt dat het hoort te zijn.";
+  $("waitingArea").classList.add("hidden"); $("drawingArea").classList.remove("hidden");
+  $("submitBtn").disabled = false;
+  const box = $("inputImage"); box.replaceChildren();
+  if(isPhoto){
+    const photo = cleanPhoto(turn.input.photo);
+    if(photo){
+      box.append(photoImg(photo,"preview","Foto om na te tekenen"),
+        el("p",{className:"small muted",textContent:`Bron: ${photo.title} · ${photo.author} · ${photo.license}`}), sourceLink(photo));
+    }else{
+      box.append(el("p",{className:"error",textContent:"De foto kon niet veilig worden geladen."}));
+    }
+  }else{
+    drawSaved(box, turn.input?.drawing);
+  }
+  clearBoard(); startTimer(turn.deadline_at);
+}
+function startTimer(deadline){
+  clearTimer();
+  const end = new Date(deadline).getTime();
+  const tick = () => {
+    secondsLeft = Number.isFinite(end) ? Math.max(0,Math.ceil((end-Date.now())/1000)) : 0;
+    $("timer").textContent = secondsLeft + "s";
+    if(secondsLeft <= 0){
+      clearTimer();
+      if(currentTurn && !submitted) submitDrawing();
+    }
+  };
+  tick();
+  if(secondsLeft > 0) timerHandle = setInterval(tick,250);
+}
+
+/* ---------- Tekenen ---------- */
+const canvas = $("board"), ctx = canvas.getContext("2d");
+function clearBoard(){ strokes = []; activeStroke = null; redraw(); }
+function redraw(){
+  ctx.fillStyle = "#fff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+  strokes.forEach(s => {
+    if(!s.points?.length) return;
+    ctx.strokeStyle = s.color; ctx.lineWidth = s.width; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(s.points[0].x*canvas.width, s.points[0].y*canvas.height);
+    s.points.slice(1).forEach(p => ctx.lineTo(p.x*canvas.width, p.y*canvas.height));
+    if(s.points.length === 1) ctx.lineTo(s.points[0].x*canvas.width+.1, s.points[0].y*canvas.height+.1);
+    ctx.stroke();
+  });
+}
+function point(e){
+  const r = canvas.getBoundingClientRect();
+  return {x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)), y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};
+}
+const MAX_STROKES = 300, MAX_POINTS = 1500;
+canvas.addEventListener("pointerdown", e => {
+  if(submitted || !currentTurn || secondsLeft <= 0 || strokes.length >= MAX_STROKES) return;
+  e.preventDefault();
+  try{ canvas.setPointerCapture(e.pointerId); }catch{}
+  activeStroke = {color:$("color").value, width:Number($("width").value), points:[point(e)]};
+  strokes.push(activeStroke); redraw();
+});
+canvas.addEventListener("pointermove", e => {
+  if(!activeStroke || activeStroke.points.length >= MAX_POINTS) return;
+  activeStroke.points.push(point(e)); redraw();
+});
+function endStroke(){ activeStroke = null; }
+canvas.addEventListener("pointerup", endStroke); canvas.addEventListener("pointercancel", endStroke);
+$("undoBtn").onclick = () => { if(!submitted){ strokes.pop(); redraw(); } };
+$("clearBtn").onclick = () => { if(!submitted){ strokes = []; redraw(); } };
+
+function normalizeDrawing(data){
+  if(!Array.isArray(data)) return [];
+  const num = (v,min,max,def) => { v = Number(v); return Number.isFinite(v) ? Math.min(max,Math.max(min,v)) : def; };
+  return data.slice(0,MAX_STROKES).map(s => ({
+    color: /^#[0-9a-f]{6}$/i.test(s?.color) ? s.color : "#111111",
+    width: num(s?.width,1,40,5),
+    points: (Array.isArray(s?.points) ? s.points : []).slice(0,MAX_POINTS).map(p => ({
+      x: Math.round(num(p?.x,0,1,0)*1000)/1000, y: Math.round(num(p?.y,0,1,0)*1000)/1000
+    }))
+  })).filter(s => s.points.length);
+}
+function drawSaved(parent, data){
+  const c = el("canvas",{width:800,height:560});
+  c.style.width = "min(100%,800px)"; c.style.margin = "10px auto";
+  parent.append(c);
+  const cc = c.getContext("2d"); cc.fillStyle = "#fff"; cc.fillRect(0,0,c.width,c.height);
+  normalizeDrawing(data).forEach(s => {
+    cc.strokeStyle = s.color; cc.lineWidth = s.width*.8; cc.lineCap = "round"; cc.lineJoin = "round";
+    cc.beginPath(); cc.moveTo(s.points[0].x*c.width, s.points[0].y*c.height);
+    s.points.slice(1).forEach(p => cc.lineTo(p.x*c.width, p.y*c.height));
+    if(s.points.length === 1) cc.lineTo(s.points[0].x*c.width+.1, s.points[0].y*c.height+.1);
+    cc.stroke();
+  });
+}
+async function submitDrawing(){
+  if(!currentTurn || submitted) return;
+  submitted = true; $("submitBtn").disabled = true;
+  try{
+    await call("submit_drawing",{p_code:code,p_chain_id:currentTurn.chain_id,p_drawing:normalizeDrawing(strokes)});
+    currentTurn = null; clearMessage();
+    $("drawingArea").classList.add("hidden"); $("waitingArea").classList.remove("hidden");
+    $("gameTitle").textContent = "Tekening ingeleverd!";
+    $("gameHelp").textContent = "Wachten op de andere spelers…";
+    clearTimer();
+  }catch(e){ submitted = false; $("submitBtn").disabled = false; message(e.message,true); }
+}
+$("submitBtn").onclick = submitDrawing;
+
+/* ---------- Resultaten + quiz ---------- */
+function sanitizeChain(c){
+  const photo = cleanPhoto(c?.photo);
+  if(!photo) throw new Error("De originele foto kon niet veilig worden geladen.");
+  return {
+    id: c.id ?? c.chain_id, photo, owner: clip(c.owner,20) || "Onbekend",
+    steps: (Array.isArray(c.steps) ? c.steps : []).map(s => ({
+      round: Number(s.round)||0, nickname: clip(s.nickname,20) || "Onbekend", drawing: normalizeDrawing(s.drawing)
+    }))
+  };
+}
+async function loadResults(){
+  if(resultsLoading) return;
+  resultsLoading = true; stopPolling(); clearTimer();
+  try{
+    const all = await call("get_results",{p_code:code});
+    myChainId = myChainId || store.get("sketchChain_"+code);
+    const own = (Array.isArray(all) ? all : []).find(c => String(c.id ?? c.chain_id) === String(myChainId));
+    if(!own) throw new Error("Je eigen tekenketen kon niet worden gevonden.");
+    quizChains = [sanitizeChain(own)]; quizIndex = 0; quizScore = 0; quizAnswered = false;
+    clearMessage();
+    if(store.get("sketchChainQuizDone_"+code) === "true"){
+      quizScore = Number(store.get("sketchChainScore_"+code)) || 0;
+      showFinalReveal(false);
+    }else{
+      await startPhotoQuiz();
+    }
+  }catch(e){
+    show("quiz");
+    $("photoChoices").replaceChildren(); $("quizDrawing").replaceChildren();
+    $("quizStatus").textContent = e.message; $("quizRetryBtn").classList.remove("hidden"); $("quizNextBtn").classList.add("hidden");
+  }finally{ resultsLoading = false; }
+}
+async function showResults(){ if(quizFinished) { show("results"); return; } await loadResults(); }
+async function startPhotoQuiz(){
+  show("quiz");
+  $("quizRetryBtn").classList.add("hidden"); $("quizNextBtn").classList.add("hidden");
+  $("quizStatus").textContent = "De 10 keuzefoto's worden geladen…";
+  $("photoChoices").replaceChildren();
+  await renderPhotoQuizQuestion();
+}
+async function renderPhotoQuizQuestion(){
+  const chain = quizChains[quizIndex];
+  if(!chain) return showFinalReveal(true);
+  quizAnswered = false;
+  $("quizProgress").textContent = `Tekening ${quizIndex+1} van ${quizChains.length}`;
+  $("quizNextBtn").classList.add("hidden");
+  $("photoChoices").replaceChildren(); $("quizDrawing").replaceChildren();
+  const last = chain.steps[chain.steps.length-1];
+  if(last?.drawing?.length) drawSaved($("quizDrawing"), last.drawing);
+  else $("quizDrawing").textContent = "Geen laatste tekening beschikbaar.";
+  $("quizStatus").textContent = "De 10 keuzefoto's worden geladen…";
+  try{
+    const distractors = await fetchPhotos(9, [chain.photo.url]);
+    quizOptions = shuffle([chain.photo, ...distractors]);
+    quizCorrect = quizOptions.findIndex(p => p.url === chain.photo.url);
+    const buttons = quizOptions.map((photo,i) => {
+      const b = el("button",{type:"button",className:"photo-choice"}, photoImg(photo,"","Keuzefoto "+(i+1)), el("span",{textContent:"Foto "+(i+1)}));
+      b.addEventListener("click", () => choosePhoto(i));
+      return b;
+    });
+    $("photoChoices").replaceChildren(...buttons);
+    $("quizStatus").textContent = "Welke van deze 10 foto's hoort bij de tekening?";
+  }catch(e){
+    $("quizStatus").textContent = e.message; $("quizRetryBtn").classList.remove("hidden");
+  }
+}
+function choosePhoto(i){
+  if(quizAnswered) return;
+  quizAnswered = true;
+  const ok = i === quizCorrect;
+  if(ok) quizScore++;
+  const btns = [...$("photoChoices").children];
+  btns.forEach(b => b.disabled = true);
+  btns[i].classList.add(ok ? "correct" : "wrong");
+  btns[quizCorrect]?.classList.add("correct");
+  $("quizStatus").textContent = ok ? "Goed! Dat is de originele foto." : "Helaas, dat is niet de originele foto.";
+  $("quizNextBtn").textContent = quizIndex === quizChains.length-1 ? "Bekijk de onthulling" : "Volgende tekening";
+  $("quizNextBtn").classList.remove("hidden");
+}
+async function retryPhotoQuiz(){
+  $("quizRetryBtn").classList.add("hidden");
+  if(!quizChains.length) await loadResults(); else await renderPhotoQuizQuestion();
+}
+function showFinalReveal(save){
+  quizFinished = true;
+  if(save){ store.set("sketchChainQuizDone_"+code,"true"); store.set("sketchChainScore_"+code,String(quizScore)); }
+  show("results");
+  const box = $("resultChains"); box.replaceChildren();
+  box.append(el("div",{className:"notice",textContent:`Fotoraadronde: ${quizScore} van de ${quizChains.length} goed geraden.`}));
+  quizChains.forEach((chain,index) => {
+    const card = el("div",{className:"panel"}, el("h2",{textContent:`Keten ${index+1} · ${chain.owner}`}));
+    const original = el("div",{className:"step"}, el("strong",{textContent:"Originele internetfoto"}),
+      photoImg(chain.photo,"","Originele foto"),
+      el("p",{className:"small muted",textContent:`${chain.photo.title} · ${chain.photo.author} · ${chain.photo.license}`}), sourceLink(chain.photo));
+    card.append(original);
+    chain.steps.forEach(step => {
+      const wrap = el("div",{className:"step"}, el("strong",{textContent:`Ronde ${step.round} · getekend door ${step.nickname}`}));
+      drawSaved(wrap, step.drawing); card.append(wrap);
+    });
+    box.append(card);
+  });
+}
+async function resetLocal(){
+  let failed = null;
+  try{ if(code) await call("leave_party"); }catch(e){ failed = e; }
+  stopPolling(); clearTimer();
+  if(code){ store.del("sketchChain_"+code); store.del("sketchChainQuizDone_"+code); store.del("sketchChainScore_"+code); }
+  code = ""; currentTurn = null; submitted = false; resultsLoading = false; quizFinished = false; myChainId = null;
+  quizChains = []; quizIndex = 0; quizScore = 0; quizAnswered = false; strokes = [];
+  show("home");
+  if(failed) message(failed.message,true); else clearMessage();
+}
+
+/* ---------- Knoppen ---------- */
+async function lobbyAction(btn, fn){
+  btn.disabled = true; $("homeMessage").classList.add("hidden");
+  try{
+    if(!db) throw new Error("Supabase is nog niet verbonden. Wacht even of vernieuw de pagina.");
+    await fn();
+  }catch(e){ homeMsg(e.message); }
+  finally{ btn.disabled = false; }
+}
+$("createBtn").onclick = () => lobbyAction($("createBtn"), async () => {
+  const nick = cleanNick($("createNick").value);
+  if(nick.length < 2) throw new Error("Kies een nickname van minimaal 2 tekens.");
+  store.set("sketchChainNickname", nick);
+  const result = await call("create_party",{p_nickname:nick});
+  await enterLobby(result.code);
+});
+$("joinBtn").onclick = () => lobbyAction($("joinBtn"), async () => {
+  const nick = cleanNick($("joinNick").value), c = cleanCode($("joinCode").value);
+  if(nick.length < 2) throw new Error("Kies een nickname van minimaal 2 tekens.");
+  if(c.length < 4) throw new Error("Vul een geldige lobbycode in.");
+  store.set("sketchChainNickname", nick);
+  const result = await call("join_party",{p_code:c,p_nickname:nick});
+  await enterLobby(result.code);
+});
+$("joinCode").addEventListener("input", e => { e.target.value = cleanCode(e.target.value); });
+$("startBtn").onclick = startGame;
+$("leaveBtn").onclick = resetLocal;
+$("againBtn").onclick = resetLocal;
+$("quizNextBtn").onclick = () => { quizIndex++; renderPhotoQuizQuestion(); };
+$("quizRetryBtn").onclick = retryPhotoQuiz;
+
+(async () => {
+  const saved = store.get("sketchChainNickname");
+  if(saved){ $("createNick").value = cleanNick(saved); $("joinNick").value = cleanNick(saved); }
+  try{
+    if(typeof supabase === "undefined") throw new Error("De Supabase-library kon niet worden geladen.");
+    db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    await ensureLogin();
+  }catch(e){ $("connection").textContent = "Verbindingsfout"; message(e.message,true); }
+})();
+</script>
+</body>
+</html>
