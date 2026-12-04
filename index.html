@@ -632,15 +632,34 @@ function sanitizeChain(c){
 /* Jij raadt de keten waarin jij de laatste (alleen-raden) speler bent: nooit je eigen foto. */
 function pickQuizChain(){
   const nick = myNick().toLowerCase();
-  const mine = st => (st.uid && st.uid === String(userId)) || st.nickname.toLowerCase() === nick;
+
+  const mine = st =>
+    (st.uid && st.uid === String(userId)) ||
+    st.nickname.toLowerCase() === nick;
+
   const lastId = (store.get("sketchChainLast_"+code) || "").split("|")[1];
-  // 1) keten waarin jij als laatste alleen raadt (laatste ronde zonder tekenen)
-  const g = allChains.filter(x => x.guess && x.steps.length);
-  let c = (lastId && g.find(x => x.id === String(lastId))) || g.find(x => x.guess.uid === String(userId)) || g.find(x => x.guess.nickname.toLowerCase() === nick) || null;
-  if(c) return c;
-  // 2) keten waar jij helemaal niet aan hebt meegetekend en die niet van jou is
-  const others = allChains.filter(x => x.steps.length && x.owner.toLowerCase() !== nick && !x.steps.some(mine));
-  return others[0] || null;
+
+  // Eerst de keten waarin je zelf de raadronde hebt.
+  const guessed = allChains.filter(x => x.guess && x.steps.length);
+
+  let chain =
+    (lastId && guessed.find(x => x.id === String(lastId))) ||
+    guessed.find(x => x.guess.uid === String(userId)) ||
+    guessed.find(x => x.guess.nickname.toLowerCase() === nick);
+
+  if(chain) return chain;
+
+  // Anders een keten van een andere speler.
+  chain = allChains.find(x =>
+    x.steps.length &&
+    x.owner.toLowerCase() !== nick &&
+    !x.steps.some(mine)
+  );
+
+  if(chain) return chain;
+
+  // Laatste terugvaloptie: iedere beschikbare keten.
+  return allChains.find(x => x.steps.length) || null;
 }
 async function loadResults(){
   if(resultsLoading) return;
@@ -656,9 +675,18 @@ async function loadResults(){
     if(store.get("sketchChainQuizDone_"+code) === "true"){
       quizScore = Number(store.get("sketchChainScore_"+code)) || 0; finishQuiz(false);
     }else{
-      myQuizChain = pickQuizChain();
-      if(!myQuizChain){ quizScore = 0; finishQuiz(true); }
-      else await startPhotoQuiz();
+myQuizChain = pickQuizChain();
+
+if(!myQuizChain){
+  show("quiz");
+  $("quizStatus").textContent =
+    "Er kon geen tekenketen worden gevonden. Probeer opnieuw.";
+  $("quizRetryBtn").classList.remove("hidden");
+  $("quizCheckBtn").classList.add("hidden");
+  return;
+}
+
+await startPhotoQuiz();
     }
   }catch(e){
     show("quiz");
