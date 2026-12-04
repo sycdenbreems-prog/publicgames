@@ -481,7 +481,7 @@ async function checkGame(){
   if(turn.status === "waiting"){ if($("game").classList.contains("hidden")) show("lobby"); return; }
   show("game");
   const total = Number(turn.total_rounds)||0, round = Number(turn.round)||0;
-  if(total >= 2 && round === total){ await guessOnlyRound(turn, round, total); return; }
+  if(total >= 2 && round === total && round > 1 && total >= lobbyMembers.length){ await guessOnlyRound(turn, round, total); return; }
   if(turn.status === "submitted"){
     currentTurn = null;
     $("drawingArea").classList.add("hidden"); $("inputImage").replaceChildren(); $("waitingArea").classList.remove("hidden");
@@ -631,16 +631,16 @@ function sanitizeChain(c){
 }
 /* Jij raadt de keten waarin jij de laatste (alleen-raden) speler bent: nooit je eigen foto. */
 function pickQuizChain(){
+  const nick = myNick().toLowerCase();
+  const mine = st => (st.uid && st.uid === String(userId)) || st.nickname.toLowerCase() === nick;
   const lastId = (store.get("sketchChainLast_"+code) || "").split("|")[1];
-  const usable = x => x.guess && x.steps.length;
-  let c = lastId ? allChains.find(x => x.id === String(lastId) && usable(x)) : null;
-  if(!c && userId) c = allChains.find(x => usable(x) && x.guess.uid === String(userId)) || null;
-  if(!c){
-    const nick = myNick().toLowerCase();
-    const m = allChains.filter(x => usable(x) && x.guess.nickname.toLowerCase() === nick);
-    if(m.length === 1) c = m[0];
-  }
-  return c;
+  // 1) keten waarin jij als laatste alleen raadt (laatste ronde zonder tekenen)
+  const g = allChains.filter(x => x.guess && x.steps.length);
+  let c = (lastId && g.find(x => x.id === String(lastId))) || g.find(x => x.guess.uid === String(userId)) || g.find(x => x.guess.nickname.toLowerCase() === nick) || null;
+  if(c) return c;
+  // 2) keten waar jij helemaal niet aan hebt meegetekend en die niet van jou is
+  const others = allChains.filter(x => x.steps.length && x.owner.toLowerCase() !== nick && !x.steps.some(mine));
+  return others[0] || null;
 }
 async function loadResults(){
   if(resultsLoading) return;
