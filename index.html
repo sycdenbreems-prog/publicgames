@@ -829,6 +829,14 @@ function buildPalette(){
   box.children[0].classList.add("on");
 }
 
+async function resetLocal(){
+  let failed = null;
+  try{ if(code) await call("leave_party"); }catch(e){ failed = e; }
+  stopPolling(); resetGameLocal(); code = "";
+  show("home");
+  if(failed) message(failed.message,true); else clearMessage();
+}
+
 /* ---------- Knoppen ---------- */
 async function lobbyAction(btn, fn){
   btn.disabled = true; $("homeMessage").classList.add("hidden");
@@ -884,7 +892,13 @@ buildPalette();
   if(saved){ $("createNick").value = cleanNick(saved); $("joinNick").value = cleanNick(saved); }
   try{
     if(typeof supabase === "undefined") throw new Error("De Supabase-library kon niet worden geladen.");
-    db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const mem = {};
+    const authStorage = {
+      getItem: k => { try{ return localStorage.getItem(k); }catch{ return mem[k] ?? null; } },
+      setItem: (k,v) => { try{ localStorage.setItem(k,v); }catch{ mem[k] = v; } },
+      removeItem: k => { try{ localStorage.removeItem(k); }catch{ delete mem[k]; } }
+    };
+    db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{storage:authStorage, persistSession:true, autoRefreshToken:true, detectSessionInUrl:false}});
     await ensureLogin();
   }catch(e){ $("connection").textContent = "Verbindingsfout"; message(e.message,true); }
   finally{ if(SECTIONS.every(id => $(id).classList.contains("hidden"))) show("home"); }
