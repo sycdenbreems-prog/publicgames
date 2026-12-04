@@ -89,7 +89,8 @@ button{border:0;border-radius:12px;padding:12px 17px;background:var(--accent);co
  <section id="results" class="hidden">
   <h1>De onthulling!</h1><p>Bekijk hoe jouw tekenketen is veranderd.</p>
   <div id="resultChains"></div>
-  <button id="againBtn" class="secondary">Terug naar start</button>
+  <div class="actions"><button id="restartBtn" class="hidden">Nog een spel (zelfde lobby)</button><button id="againBtn" class="secondary">Terug naar start</button></div>
+  <div id="restartNote" class="notice hidden">Wachten tot de host een nieuw spel start…</div>
  </section>
  <div id="globalMessage" class="notice hidden"></div>
  <div class="footer">Sketch Chain · Foto's via Openverse, Wikimedia Commons en Picsum · Geen account nodig</div>
@@ -179,11 +180,11 @@ async function ensureLogin(){
   userId = session.user.id;
   $("connection").textContent = "Verbonden";
   const previous = await call("get_my_party");
-  if(previous?.code){ await enterLobby(previous.code); }
+  if(previous?.code){ await enterLobby(previous.code, true); }
 }
-async function enterLobby(newCode){
+async function enterLobby(newCode, quiet=false){
   code = cleanCode(newCode);
-  show("lobby");
+  if(!quiet) show("lobby");
   await refreshLobby();
   startPolling();
 }
@@ -197,6 +198,7 @@ async function refreshLobby(){
     el("span",{className:"player", textContent: clip(m.nickname,20) + (m.is_owner ? " · host" : "")})));
   $("startBtn").classList.toggle("hidden", !isOwner || data.status !== "waiting");
   $("lobbyInfo").textContent = data.status === "waiting" ? "Minimaal 2 spelers. De host kan het spel starten." : "Het spel is gestart.";
+  if(data.status === "waiting") show("lobby");
   if(data.status === "playing") await checkGame();
   if(data.status === "finished") await showResults();
 }
@@ -208,6 +210,7 @@ function startPolling(){
     try{
       if(!$("lobby").classList.contains("hidden")) await refreshLobby();
       else if(!$("game").classList.contains("hidden")) await checkGame();
+      else if(!$("quiz").classList.contains("hidden") || !$("results").classList.contains("hidden")) await pollRestart();
     }catch(e){ message(e.message,true); }
     finally{ polling = false; }
   },1800);
@@ -351,9 +354,11 @@ async function startGame(){
 async function checkGame(){
   const turn = await call("get_my_turn",{p_code:code});
   if(!turn) return;
-  if(turn.chain_id){ myChainId = turn.chain_id; store.set("sketchChain_"+code, String(myChainId)); }
+  if(turn.chain_id && (Number(turn.round) === 1 || turn.input?.type === "photo")){
+    myChainId = turn.chain_id; store.set("sketchChainOwn_"+code, String(myChainId));
+  }
   if(turn.status === "finished"){ await showResults(); return; }
-  if(turn.status === "waiting") return;
+  if(turn.status === "waiting"){ if($("game").classList.contains("hidden")) show("lobby"); return; }
   show("game");
   const total = Number(turn.total_rounds)||0, round = Number(turn.round)||0;
   if(turn.status === "submitted"){
@@ -386,7 +391,7 @@ async function checkGame(){
   }else{
     drawSaved(box, turn.input?.drawing);
   }
-  clearBoard(); startTimer(turn.deadline_at);
+  clearBoard(); loadDraft(); startTimer(turn.deadline_at);
 }
 function startTimer(deadline){
   clearTimer();
@@ -433,10 +438,10 @@ canvas.addEventListener("pointermove", e => {
   if(!activeStroke || activeStroke.points.length >= MAX_POINTS) return;
   activeStroke.points.push(point(e)); redraw();
 });
-function endStroke(){ activeStroke = null; }
+function endStroke(){ activeStroke = null; saveDraft(); }
 canvas.addEventListener("pointerup", endStroke); canvas.addEventListener("pointercancel", endStroke);
-$("undoBtn").onclick = () => { if(!submitted){ strokes.pop(); redraw(); } };
-$("clearBtn").onclick = () => { if(!submitted){ strokes = []; redraw(); } };
+$("undoBtn").onclick = () => { if(!submitted){ strokes.pop(); redraw(); saveDraft(); } };
+$("clearBtn").onclick = () => { if(!submitted){ strokes = []; redraw(); saveDraft(); } };
 
 function normalizeDrawing(data){
   if(!Array.isArray(data)) return [];
@@ -466,7 +471,9 @@ async function submitDrawing(){
   if(!currentTurn || submitted) return;
   submitted = true; $("submitBtn").disabled = true;
   try{
+    const dk = draftKey();
     await call("submit_drawing",{p_code:code,p_chain_id:currentTurn.chain_id,p_drawing:normalizeDrawing(strokes)});
+    if(dk) store.del(dk);
     currentTurn = null; clearMessage();
     $("drawingArea").classList.add("hidden"); $("waitingArea").classList.remove("hidden");
     $("gameTitle").textContent = "Tekening ingeleverd!";
@@ -489,11 +496,16 @@ function sanitizeChain(c){
 }
 async function loadResults(){
   if(resultsLoading) return;
-  resultsLoading = true; stopPolling(); clearTimer();
+  resultsLoading = true; clearTimer();
   try{
     const all = await call("get_results",{p_code:code});
-    myChainId = myChainId || store.get("sketchChain_"+code);
-    const own = (Array.isArray(all) ? all : []).find(c => String(c.id ?? c.chain_id) === String(myChainId));
+    const list = Array.isArray(all) ? all : [];
+    const wantId = myChainId || store.get("sketchChainOwn_"+code);
+    const nick = cleanNick(store.get("sketchChainNickname")).toLowerCase();
+    const same = v => String(v || "").toLowerCase() === nick;
+    let own = wantId ? list.find(c => String(c.id ?? c.chain_id) === String(wantId)) : null;
+    if(!own && nick){ const m = list.filter(c => same(c.owner)); if(m.length === 1) own = m[0]; }
+    if(!own && nick){ const m = list.filter(c => same(c.steps?.[0]?.nickname)); if(m.length === 1) own = m[0]; }
     if(!own) throw new Error("Je eigen tekenketen kon niet worden gevonden.");
     quizChains = [sanitizeChain(own)]; quizIndex = 0; quizScore = 0; quizAnswered = false;
     clearMessage();
@@ -529,8 +541,21 @@ async function renderPhotoQuizQuestion(){
   else $("quizDrawing").textContent = "Geen laatste tekening beschikbaar.";
   $("quizStatus").textContent = "De 10 keuzefoto's worden geladen…";
   try{
-    const distractors = await fetchPhotos(9, [chain.photo.url]);
-    quizOptions = shuffle([chain.photo, ...distractors]);
+    let saved = null;
+    try{ saved = JSON.parse(store.get("sketchChainQuizState_"+code) || "null"); }catch{}
+    let options = null, answered = -1;
+    if(Array.isArray(saved?.options) && saved.options.length === 10){
+      const cleaned = saved.options.map(cleanPhoto);
+      if(cleaned.every(Boolean) && cleaned.some(p => p.url === chain.photo.url)){
+        options = cleaned; answered = Number.isInteger(saved.answered) ? saved.answered : -1;
+      }
+    }
+    if(!options){
+      const distractors = await fetchPhotos(9, [chain.photo.url]);
+      options = shuffle([chain.photo, ...distractors]);
+      store.set("sketchChainQuizState_"+code, JSON.stringify({options, answered:-1}));
+    }
+    quizOptions = options;
     quizCorrect = quizOptions.findIndex(p => p.url === chain.photo.url);
     const buttons = quizOptions.map((photo,i) => {
       const b = el("button",{type:"button",className:"photo-choice"}, photoImg(photo,"","Keuzefoto "+(i+1)), el("span",{textContent:"Foto "+(i+1)}));
@@ -539,15 +564,17 @@ async function renderPhotoQuizQuestion(){
     });
     $("photoChoices").replaceChildren(...buttons);
     $("quizStatus").textContent = "Welke van deze 10 foto's hoort bij de tekening?";
+    if(answered >= 0 && answered < 10) choosePhoto(answered, true);
   }catch(e){
     $("quizStatus").textContent = e.message; $("quizRetryBtn").classList.remove("hidden");
   }
 }
-function choosePhoto(i){
+function choosePhoto(i, restore=false){
   if(quizAnswered) return;
   quizAnswered = true;
   const ok = i === quizCorrect;
   if(ok) quizScore++;
+  if(!restore) store.set("sketchChainQuizState_"+code, JSON.stringify({options:quizOptions, answered:i}));
   const btns = [...$("photoChoices").children];
   btns.forEach(b => b.disabled = true);
   btns[i].classList.add(ok ? "correct" : "wrong");
@@ -564,6 +591,7 @@ function showFinalReveal(save){
   quizFinished = true;
   if(save){ store.set("sketchChainQuizDone_"+code,"true"); store.set("sketchChainScore_"+code,String(quizScore)); }
   show("results");
+  updateRestartUi();
   const box = $("resultChains"); box.replaceChildren();
   box.append(el("div",{className:"notice",textContent:`Fotoraadronde: ${quizScore} van de ${quizChains.length} goed geraden.`}));
   quizChains.forEach((chain,index) => {
@@ -582,12 +610,42 @@ function showFinalReveal(save){
 async function resetLocal(){
   let failed = null;
   try{ if(code) await call("leave_party"); }catch(e){ failed = e; }
-  stopPolling(); clearTimer();
-  if(code){ store.del("sketchChain_"+code); store.del("sketchChainQuizDone_"+code); store.del("sketchChainScore_"+code); }
-  code = ""; currentTurn = null; submitted = false; resultsLoading = false; quizFinished = false; myChainId = null;
-  quizChains = []; quizIndex = 0; quizScore = 0; quizAnswered = false; strokes = [];
+  stopPolling(); resetGameLocal(); code = "";
   show("home");
   if(failed) message(failed.message,true); else clearMessage();
+}
+
+/* ---------- Opnieuw spelen + refresh-veilig ---------- */
+function draftKey(){ return currentTurn ? `sketchChainDraft_${code}_${currentTurn.chain_id}_${currentTurn.round}` : null; }
+function saveDraft(){ const k = draftKey(); if(k && !submitted) store.set(k, JSON.stringify(normalizeDrawing(strokes))); }
+function loadDraft(){
+  const k = draftKey(); if(!k) return;
+  try{ const d = JSON.parse(store.get(k) || "null"); if(Array.isArray(d)){ strokes = normalizeDrawing(d); redraw(); } }catch{}
+}
+function clearDrafts(){
+  try{
+    const prefix = "sketchChainDraft_" + code + "_";
+    Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(k => localStorage.removeItem(k));
+  }catch{}
+}
+function resetGameLocal(){
+  clearTimer(); clearDrafts();
+  if(code){ ["sketchChain_","sketchChainOwn_","sketchChainQuizDone_","sketchChainScore_","sketchChainQuizState_"].forEach(k => store.del(k+code)); }
+  currentTurn = null; submitted = false; resultsLoading = false; quizFinished = false; myChainId = null;
+  quizChains = []; quizIndex = 0; quizScore = 0; quizAnswered = false; strokes = []; activeStroke = null;
+  $("resultChains").replaceChildren();
+}
+function updateRestartUi(){
+  $("restartBtn").classList.toggle("hidden", !isOwner);
+  $("restartNote").classList.toggle("hidden", isOwner);
+}
+async function pollRestart(){
+  const data = await call("get_lobby",{p_code:code});
+  isOwner = !!data.is_owner;
+  updateRestartUi();
+  if(data.status === "finished") return;
+  resetGameLocal();
+  await refreshLobby();
 }
 
 /* ---------- Knoppen ---------- */
@@ -618,10 +676,20 @@ $("joinCode").addEventListener("input", e => { e.target.value = cleanCode(e.targ
 $("startBtn").onclick = startGame;
 $("leaveBtn").onclick = resetLocal;
 $("againBtn").onclick = resetLocal;
+$("restartBtn").onclick = async () => {
+  const b = $("restartBtn"); b.disabled = true;
+  try{
+    await call("restart_party",{p_code:code});
+    resetGameLocal(); clearMessage();
+    await refreshLobby();
+  }catch(e){ message(e.message,true); }
+  finally{ b.disabled = false; }
+};
 $("quizNextBtn").onclick = () => { quizIndex++; renderPhotoQuizQuestion(); };
 $("quizRetryBtn").onclick = retryPhotoQuiz;
 
 (async () => {
+  show("");
   const saved = store.get("sketchChainNickname");
   if(saved){ $("createNick").value = cleanNick(saved); $("joinNick").value = cleanNick(saved); }
   try{
@@ -629,6 +697,7 @@ $("quizRetryBtn").onclick = retryPhotoQuiz;
     db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
     await ensureLogin();
   }catch(e){ $("connection").textContent = "Verbindingsfout"; message(e.message,true); }
+  finally{ if(["home","lobby","game","quiz","results"].every(id => $(id).classList.contains("hidden"))) show("home"); }
 })();
 </script>
 </body>
