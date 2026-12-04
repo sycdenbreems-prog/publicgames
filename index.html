@@ -499,14 +499,25 @@ async function loadResults(){
   resultsLoading = true; clearTimer();
   try{
     const all = await call("get_results",{p_code:code});
-    const list = Array.isArray(all) ? all : [];
+    const list = Array.isArray(all) ? all : (Array.isArray(all?.chains) ? all.chains : (Array.isArray(all?.results) ? all.results : []));
+    const cid = c => c.id ?? c.chain_id ?? c.chainId;
     const wantId = myChainId || store.get("sketchChainOwn_"+code);
     const nick = cleanNick(store.get("sketchChainNickname")).toLowerCase();
     const same = v => String(v || "").toLowerCase() === nick;
-    let own = wantId ? list.find(c => String(c.id ?? c.chain_id) === String(wantId)) : null;
+    let own = wantId ? list.find(c => String(cid(c)) === String(wantId)) : null;
+    if(!own && userId) own = list.find(c => [c.owner_id, c.user_id, c.owner_user_id].includes(userId)) || null;
     if(!own && nick){ const m = list.filter(c => same(c.owner)); if(m.length === 1) own = m[0]; }
     if(!own && nick){ const m = list.filter(c => same(c.steps?.[0]?.nickname)); if(m.length === 1) own = m[0]; }
-    if(!own) throw new Error("Je eigen tekenketen kon niet worden gevonden.");
+    if(!own){
+      console.warn("get_results", all);
+      const diag = `nick=${nick || "-"}; ketens=${list.length}; owners=${list.map(c => clip(c.owner,12)).join(",")}; velden=${Object.keys(list[0] || {}).join(",")}`;
+      quizChains = list.map(c => { try{ return sanitizeChain(c); }catch{ return null; } }).filter(Boolean);
+      if(!quizChains.length) throw new Error("Geen resultaten gevonden. " + diag);
+      quizScore = 0; quizIndex = 0;
+      showFinalReveal(false);
+      message("Je eigen keten kon niet worden bepaald, dus de quiz is overgeslagen. (" + diag + ")", true);
+      return;
+    }
     quizChains = [sanitizeChain(own)]; quizIndex = 0; quizScore = 0; quizAnswered = false;
     clearMessage();
     if(store.get("sketchChainQuizDone_"+code) === "true"){
