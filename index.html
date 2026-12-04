@@ -400,16 +400,14 @@ function photoTopic(photo){
 }
 function similarTopics(photo){
   const t = photoTopic(photo);
-  if(!t) return null;
-  const group = PHOTO_GROUPS.find(g => g.includes(t)) || [];
-  return [t,t,t,t,...shuffle(group.filter(x => x !== t))];
+  return t ? [t] : null;
 }
 
 async function fetchPhotos(count, excludedUrls=[], topicList=null){
   const excluded = new Set(excludedUrls.map(u => safeUrl(u)).filter(Boolean));
   const found = new Map(); const titles = new Set();
   const sources = [fetchOpenverse, fetchCommons, ...(PIXABAY_KEY ? [fetchPixabay] : [])];
-  const topics = topicList ? [...topicList, ...shuffle(PHOTO_TOPICS)] : shuffle(PHOTO_TOPICS);
+  const topics = topicList ? [...topicList] : shuffle(PHOTO_TOPICS);
   const perCall = topicList ? 3 : 2;
   let ti = 0;
   const take = (arr) => {
@@ -725,7 +723,13 @@ async function renderPhotoQuizQuestion(){
     }
     if(!options){
       // keuzefoto's lijken op het origineel: zelfde onderwerp of dezelfde groep
-      const distractors = await fetchPhotos(9, [chain.photo.url], similarTopics(chain.photo));
+      const topic = photoTopic(chain.photo);
+
+if(!topic){
+  throw new Error("De categorie van de originele foto kon niet worden vastgesteld. Probeer opnieuw.");
+}
+
+const distractors = await fetchPhotos(9, [chain.photo.url], [topic]);
       options = shuffle([chain.photo, ...distractors]);
       store.set("sketchChainQuizState_"+code, JSON.stringify({options, answered:-1}));
     }
