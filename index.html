@@ -129,7 +129,7 @@ a{color:#c7a4ff}
   <div class="panel">
    <div class="top"><div class="pill" id="quizProgress">Raadronde</div><div class="pill">Laatste ronde</div></div>
    <h1>Welke foto was het origineel?</h1>
-   <p>Bekijk de laatste tekening, kies een foto en druk op Controleer.</p>
+   <p>Dit is de laatste tekening van de keten van iemand anders. Kies de foto die het origineel was en druk op Controleer.</p>
    <div id="quizDrawing" class="quiz-drawing"></div>
    <div id="photoChoices" class="photo-grid"></div>
    <div id="quizStatus" class="quiz-status"></div>
@@ -193,6 +193,11 @@ let pollHandle = null, polling = false, timerHandle = null, secondsLeft = 60;
 let strokes = [], activeStroke = null, submitted = false;
 let resultsLoading = false, quizChains = [], quizIndex = 0, quizScore = 0, quizAnswered = false;
 let quizOptions = [], quizCorrect = -1, quizFinished = false, myChainId = null;
+let guessSent = "";
+
+/* Marker voor de laatste ronde: die speler tekent niet, maar raadt alleen.
+   De (onzichtbare) markering wordt automatisch ingeleverd zodat het spel kan afsluiten. */
+const GUESS_MARK = [{color:"#fffffe", width:1, points:[{x:0,y:0}]}];
 
 /* ---------- Veiligheidshelpers ---------- */
 const clip = (s,n) => String(s ?? "").replace(/[\u0000-\u001f\u007f<>]/g," ").replace(/\s+/g," ").trim().slice(0,n);
@@ -207,7 +212,8 @@ function cleanPhoto(p){
     title: clip(p.title,120) || "Foto",
     author: clip(p.author,80) || "Onbekende maker",
     license: clip(p.license,40) || "Open licentie",
-    page: safeUrl(p.page) || url
+    page: safeUrl(p.page) || url,
+    topic: clip(p.topic,30).toLowerCase()
   };
 }
 function cleanNick(s){ return clip(s,20); }
@@ -296,16 +302,19 @@ function startPolling(){
 function stopPolling(){ if(pollHandle) clearInterval(pollHandle); pollHandle = null; }
 
 /* ---------- Foto's: filters + meerdere gratis bronnen ---------- */
-const PHOTO_TOPICS = [
- "dog","cat","horse","bird","fish","butterfly","insect","elephant","lion","cow","sheep","frog","owl","monkey","penguin",
- "flower","tree","forest","mountain","beach","river","waterfall","desert","island","lake","sunset","snow","volcano","field",
- "bridge","castle","church","windmill","lighthouse","house","skyscraper","street","market","station","tower","farm",
- "car","bicycle","train","airplane","ship","boat","tractor","bus","motorcycle","helicopter",
- "bread","fruit","vegetable","cake","coffee","pizza","cheese","soup",
- "chair","clock","lamp","bottle","guitar","piano","tool","toy","camera","telescope","shoe","hat","book","bell",
- "football","tennis","skating","sailing","cycling","swimming",
- "moon","planet","telescope","microscope","rocket","robot","statue","sculpture","painting","pottery"
+/* Onderwerpen in groepen: de keuzefoto's in de quiz komen uit hetzelfde onderwerp of dezelfde groep,
+   zodat ze op elkaar lijken. */
+const PHOTO_GROUPS = [
+ ["dog","cat","horse","bird","fish","butterfly","insect","elephant","lion","cow","sheep","frog","owl","monkey","penguin"],
+ ["flower","tree","forest","mountain","beach","river","waterfall","desert","island","lake","sunset","snow","volcano","field"],
+ ["bridge","castle","church","windmill","lighthouse","house","skyscraper","street","market","station","tower","farm"],
+ ["car","bicycle","train","airplane","ship","boat","tractor","bus","motorcycle","helicopter"],
+ ["bread","fruit","vegetable","cake","coffee","pizza","cheese","soup"],
+ ["chair","clock","lamp","bottle","guitar","piano","tool","toy","camera","telescope","shoe","hat","book","bell"],
+ ["football","tennis","skating","sailing","cycling","swimming"],
+ ["moon","planet","microscope","rocket","robot","statue","sculpture","painting","pottery"]
 ];
+const PHOTO_TOPICS = [...new Set(PHOTO_GROUPS.flat())];
 const BLOCKED_WORDS = [
  "nude","naked","nsfw","porn","sex","erotic","fetish","bdsm","lingerie","bikini","topless","breast","genital","stripper","prostitut",
  "blood","gore","corps","dead body","violen","murder","kill","terror","bomb","execution","hanged","torture","massacre","war crime",
@@ -383,32 +392,50 @@ async function fetchPixabay(topic){
   })).filter(p => photoAllowed(p));
 }
 
-async function fetchPhotos(count, excludedUrls=[]){
+/* Zoek de onderwerp-lijst voor "lijkt op deze foto": zelfde onderwerp vaak, daarna de rest van de groep. */
+function photoTopic(photo){
+  if(photo?.topic && PHOTO_TOPICS.includes(photo.topic)) return photo.topic;
+  const t = (photo?.title || "").toLowerCase();
+  return PHOTO_TOPICS.find(x => new RegExp("\\b"+x).test(t)) || "";
+}
+function similarTopics(photo){
+  const t = photoTopic(photo);
+  if(!t) return null;
+  const group = PHOTO_GROUPS.find(g => g.includes(t)) || [];
+  return [t,t,t,t,...shuffle(group.filter(x => x !== t))];
+}
+
+async function fetchPhotos(count, excludedUrls=[], topicList=null){
   const excluded = new Set(excludedUrls.map(u => safeUrl(u)).filter(Boolean));
   const found = new Map(); const titles = new Set();
-  const sources = [fetchOpenverse, fetchCommons, fetchPicsum, ...(PIXABAY_KEY ? [fetchPixabay] : [])];
-  const topics = shuffle(PHOTO_TOPICS);
+  const sources = [fetchOpenverse, fetchCommons, ...(PIXABAY_KEY ? [fetchPixabay] : [])];
+  const topics = topicList ? [...topicList, ...shuffle(PHOTO_TOPICS)] : shuffle(PHOTO_TOPICS);
+  const perCall = topicList ? 3 : 2;
   let ti = 0;
-  for(let round=0; round<6 && found.size<count; round++){
+  const take = (arr) => {
+    let taken = 0;
+    for(const raw of shuffle(arr)){
+      if(found.size >= count || taken >= perCall) break;
+      const p = cleanPhoto(raw);
+      if(!p || excluded.has(p.url) || found.has(p.url)) continue;
+      const tk = p.title.toLowerCase();
+      if(titles.has(tk)) continue;
+      titles.add(tk); found.set(p.url,p); taken++;
+    }
+  };
+  for(let round=0; round<8 && found.size<count; round++){
     const jobs = [];
     for(let i=0;i<8;i++){
       const src = sources[(round*8+i) % sources.length];
-      jobs.push(src(topics[ti++ % topics.length]));
+      const topic = topics[ti++ % topics.length];
+      jobs.push(src(topic).then(list => list.map(p => ({...p, topic}))));
     }
     const results = await Promise.allSettled(jobs);
-    for(const r of results){
-      if(r.status !== "fulfilled") continue;
-      // maximaal 2 foto's per bron-aanroep voor meer variatie
-      let taken = 0;
-      for(const raw of shuffle(r.value)){
-        if(found.size >= count || taken >= 2) break;
-        const p = cleanPhoto(raw);
-        if(!p || excluded.has(p.url) || found.has(p.url)) continue;
-        const tk = p.title.toLowerCase();
-        if(titles.has(tk)) continue;
-        titles.add(tk); found.set(p.url,p); taken++;
-      }
-    }
+    for(const r of results){ if(r.status === "fulfilled") take(r.value); }
+  }
+  // laatste redmiddel: willekeurige Picsum-foto's (zonder onderwerp)
+  if(found.size < count){
+    try{ take(await fetchPicsum()); }catch{}
   }
   if(found.size < count) throw new Error(`Er zijn maar ${found.size} geschikte foto's gevonden. Probeer opnieuw.`);
   return shuffle([...found.values()]).slice(0,count);
@@ -429,6 +456,21 @@ async function startGame(){
   }catch(e){ message(e.message,true); }
   finally{ $("startBtn").disabled = false; }
 }
+async function guessOnlyRound(turn, round, total){
+  currentTurn = null; clearTimer();
+  show("game");
+  $("drawingArea").classList.add("hidden"); $("inputImage").replaceChildren(); $("waitingArea").classList.remove("hidden");
+  $("waitingArea").textContent = "Even geduld… zodra iedereen klaar is begint de raadronde.";
+  $("roundLabel").textContent = `Ronde ${round}/${total}`;
+  $("timer").textContent = "🔍"; $("timerBar").style.width = "0%";
+  $("gameTitle").textContent = "Laatste ronde: jij raadt!";
+  $("gameHelp").textContent = "In deze ronde teken je niet meer. Je raadt de originele foto van iemand anders.";
+  if(guessSent === String(turn.chain_id)) return;
+  guessSent = String(turn.chain_id);
+  try{
+    await call("submit_drawing",{p_code:code,p_chain_id:turn.chain_id,p_drawing:GUESS_MARK});
+  }catch(e){ guessSent = ""; message(e.message,true); }
+}
 async function checkGame(){
   const turn = await call("get_my_turn",{p_code:code});
   if(!turn) return;
@@ -439,9 +481,11 @@ async function checkGame(){
   if(turn.status === "waiting"){ if($("game").classList.contains("hidden")) show("lobby"); return; }
   show("game");
   const total = Number(turn.total_rounds)||0, round = Number(turn.round)||0;
+  if(total >= 2 && round === total){ await guessOnlyRound(turn, round, total); return; }
   if(turn.status === "submitted"){
     currentTurn = null;
     $("drawingArea").classList.add("hidden"); $("inputImage").replaceChildren(); $("waitingArea").classList.remove("hidden");
+    $("waitingArea").textContent = "Je tekening is ingeleverd. Wachten op de andere spelers…";
     $("gameTitle").textContent = "Netjes ingeleverd!";
     $("gameHelp").textContent = "Wachten tot iedereen klaar is. De volgende ronde start automatisch.";
     $("roundLabel").textContent = `Ronde ${round}/${total}`;
@@ -455,6 +499,7 @@ async function checkGame(){
   const isPhoto = turn.input?.type === "photo";
   $("gameTitle").textContent = isPhoto ? "Teken deze internetfoto na" : "Teken de vorige tekening na";
   $("gameHelp").textContent = "Teken wat je ziet, niet wat je denkt dat het hoort te zijn. Lever op tijd in!";
+  $("waitingArea").textContent = "Je tekening is ingeleverd. Wachten op de andere spelers…";
   $("waitingArea").classList.add("hidden"); $("drawingArea").classList.remove("hidden");
   $("submitBtn").disabled = false;
   const box = $("inputImage"); box.replaceChildren();
@@ -572,22 +617,27 @@ const fmtTime = n => Math.floor(n/60) + ":" + String(n%60).padStart(2,"0");
 function sanitizeChain(c){
   const photo = cleanPhoto(c?.photo);
   if(!photo) throw new Error("De originele foto kon niet veilig worden geladen.");
+  const all = (Array.isArray(c.steps) ? c.steps : []).map(st => ({
+    round: Number(st.round)||0, nickname: clip(st.nickname,20) || "Onbekend",
+    uid: clip(st.user_id ?? st.player_id ?? st.owner_id ?? "",64), drawing: normalizeDrawing(st.drawing)
+  })).sort((x,y) => x.round - y.round);
+  // de laatste stap is alleen een raad-markering: die speler heeft niet getekend
+  const isGuess = st => st.drawing.some(s => s.color.toLowerCase() === "#fffffe");
   return {
     id: String(c.id ?? c.chain_id ?? c.chainId ?? ""), photo, owner: clip(c.owner,20) || "Onbekend",
-    steps: (Array.isArray(c.steps) ? c.steps : []).map(st => ({
-      round: Number(st.round)||0, nickname: clip(st.nickname,20) || "Onbekend",
-      uid: clip(st.user_id ?? st.player_id ?? st.owner_id ?? "",64), drawing: normalizeDrawing(st.drawing)
-    })).sort((x,y) => x.round - y.round)
+    steps: all.filter(st => !isGuess(st)),
+    guess: all.find(isGuess) || null
   };
 }
+/* Jij raadt de keten waarin jij de laatste (alleen-raden) speler bent: nooit je eigen foto. */
 function pickQuizChain(){
   const lastId = (store.get("sketchChainLast_"+code) || "").split("|")[1];
-  const lastStep = c => c.steps[c.steps.length-1];
-  let c = lastId ? allChains.find(x => x.id === String(lastId)) : null;
-  if(!c && userId) c = allChains.find(x => x.steps.length && lastStep(x).uid === String(userId)) || null;
+  const usable = x => x.guess && x.steps.length;
+  let c = lastId ? allChains.find(x => x.id === String(lastId) && usable(x)) : null;
+  if(!c && userId) c = allChains.find(x => usable(x) && x.guess.uid === String(userId)) || null;
   if(!c){
     const nick = myNick().toLowerCase();
-    const m = allChains.filter(x => x.steps.length && lastStep(x).nickname.toLowerCase() === nick);
+    const m = allChains.filter(x => usable(x) && x.guess.nickname.toLowerCase() === nick);
     if(m.length === 1) c = m[0];
   }
   return c;
@@ -646,7 +696,8 @@ async function renderPhotoQuizQuestion(){
       }
     }
     if(!options){
-      const distractors = await fetchPhotos(9, [chain.photo.url]);
+      // keuzefoto's lijken op het origineel: zelfde onderwerp of dezelfde groep
+      const distractors = await fetchPhotos(9, [chain.photo.url], similarTopics(chain.photo));
       options = shuffle([chain.photo, ...distractors]);
       store.set("sketchChainQuizState_"+code, JSON.stringify({options, answered:-1}));
     }
@@ -658,7 +709,7 @@ async function renderPhotoQuizQuestion(){
       return b;
     });
     $("photoChoices").replaceChildren(...buttons);
-    $("quizStatus").textContent = "Kies de foto die bij de tekening hoort.";
+    $("quizStatus").textContent = `Dit is de tekening van ${last?.nickname || "de vorige speler"}. Kies de foto die bij de tekening hoort.`;
     if(answered >= 0 && answered < 10){ quizSelected = answered; checkPhoto(true); }
   }catch(e){
     $("quizStatus").textContent = e.message; $("quizRetryBtn").classList.remove("hidden");
@@ -809,6 +860,7 @@ function resetGameLocal(){
   if(code){ ["sketchChain_","sketchChainLast_","sketchChainQuizDone_","sketchChainScore_","sketchChainQuizState_"].forEach(k => store.del(k+code)); }
   currentTurn = null; submitted = false; resultsLoading = false; quizDoneLocal = false; myQuizChain = null; allChains = [];
   doneMap = {}; rev = null; quizIndex = 0; quizScore = 0; quizAnswered = false; quizSelected = -1; strokes = []; activeStroke = null; myChainId = null;
+  guessSent = "";
 }
 async function pollRestart(){
   const data = await call("get_lobby",{p_code:code});
