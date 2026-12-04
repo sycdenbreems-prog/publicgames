@@ -623,18 +623,50 @@ function sanitizeChain(c){
   })).sort((x,y) => x.round - y.round);
   // de laatste stap is alleen een raad-markering: die speler heeft niet getekend
   const isGuess = st => st.drawing.some(s => s.color.toLowerCase() === "#fffffe");
-  return {
-    id: String(c.id ?? c.chain_id ?? c.chainId ?? ""), photo, owner: clip(c.owner,20) || "Onbekend",
-    steps: all.filter(st => !isGuess(st)),
-    guess: all.find(isGuess) || null
-  };
+const steps = all.filter(st => !isGuess(st));
+const firstStep = steps[0] || null;
+
+return {
+  id: String(c.id ?? c.chain_id ?? c.chainId ?? ""),
+  photo,
+  owner: clip(firstStep?.nickname || c.owner,20) || "Onbekend",
+  ownerUid: String(firstStep?.uid || ""),
+  steps,
+  guess: all.find(isGuess) || null
+};
 }
 /* Iedere speler raadt alle ketens van de andere spelers, nooit de eigen keten. */
 function pickQuizChains(){
   const nick = myNick().toLowerCase();
-  return allChains
-    .filter(x => x.steps.length && x.owner.toLowerCase() !== nick)
-    .sort((a,b) => a.owner.localeCompare(b.owner) || a.id.localeCompare(b.id));
+
+  return allChains.filter(chain => {
+    const first = chain.steps?.[0];
+
+    // Controleer of jij de oorspronkelijke eigenaar bent.
+    const ownUid =
+      chain.ownerUid &&
+      userId &&
+      chain.ownerUid === String(userId);
+
+    const ownNick =
+      chain.owner &&
+      chain.owner.toLowerCase() === nick;
+
+    const firstUid =
+      first?.uid &&
+      userId &&
+      first.uid === String(userId);
+
+    const firstNick =
+      first?.nickname &&
+      first.nickname.toLowerCase() === nick;
+
+    return chain.steps.length > 0 &&
+      !ownUid &&
+      !ownNick &&
+      !firstUid &&
+      !firstNick;
+  });
 }
 async function loadResults(){
   if(resultsLoading) return;
