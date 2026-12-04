@@ -129,7 +129,7 @@ a{color:#c7a4ff}
   <div class="panel">
    <div class="top"><div class="pill" id="quizProgress">Raadronde</div><div class="pill">Laatste ronde</div></div>
    <h1>Welke foto was het origineel?</h1>
-   <p>Dit is de laatste tekening van de keten van iemand anders. Kies de foto die het origineel was en druk op Controleer.</p>
+   <p>Je krijgt de laatste tekening van iedere andere speler. Kies per tekening het originele beeld en druk op Controleer.</p>
    <div id="quizDrawing" class="quiz-drawing"></div>
    <div id="photoChoices" class="photo-grid"></div>
    <div id="quizStatus" class="quiz-status"></div>
@@ -400,14 +400,16 @@ function photoTopic(photo){
 }
 function similarTopics(photo){
   const t = photoTopic(photo);
-  return t ? [t] : null;
+  if(!t) return null;
+  const group = PHOTO_GROUPS.find(g => g.includes(t)) || [];
+  return [t,t,t,t,...shuffle(group.filter(x => x !== t))];
 }
 
 async function fetchPhotos(count, excludedUrls=[], topicList=null){
   const excluded = new Set(excludedUrls.map(u => safeUrl(u)).filter(Boolean));
   const found = new Map(); const titles = new Set();
   const sources = [fetchOpenverse, fetchCommons, ...(PIXABAY_KEY ? [fetchPixabay] : [])];
-  const topics = topicList ? [...topicList] : shuffle(PHOTO_TOPICS);
+  const topics = topicList ? [...topicList, ...shuffle(PHOTO_TOPICS)] : shuffle(PHOTO_TOPICS);
   const perCall = topicList ? 3 : 2;
   let ti = 0;
   const take = (arr) => {
@@ -432,7 +434,7 @@ async function fetchPhotos(count, excludedUrls=[], topicList=null){
     for(const r of results){ if(r.status === "fulfilled") take(r.value); }
   }
   // laatste redmiddel: willekeurige Picsum-foto's (zonder onderwerp)
-  if(found.size < count){
+  if(found.size < count && !topicList){
     try{ take(await fetchPicsum()); }catch{}
   }
   if(found.size < count) throw new Error(`Er zijn maar ${found.size} geschikte foto's gevonden. Probeer opnieuw.`);
@@ -607,7 +609,7 @@ async function submitDrawing(){
 $("submitBtn").onclick = submitDrawing;
 
 /* ---------- Resultaten, quiz en onthulling (host bestuurt) ---------- */
-let allChains = [], myQuizChain = null, quizSelected = -1, quizDoneLocal = false;
+let allChains = [], myQuizChains = [], quizSelected = -1, quizDoneLocal = false;
 let doneMap = {}, rev = null, lobbyMembers = [], channel = null, channelReady = false, timerTotal = 0;
 const myNick = () => cleanNick(store.get("sketchChainNickname")) || "Speler";
 const fmtTime = n => Math.floor(n/60) + ":" + String(n%60).padStart(2,"0");
@@ -627,37 +629,12 @@ function sanitizeChain(c){
     guess: all.find(isGuess) || null
   };
 }
-/* Jij raadt de keten waarin jij de laatste (alleen-raden) speler bent: nooit je eigen foto. */
-function pickQuizChain(){
+/* Iedere speler raadt alle ketens van de andere spelers, nooit de eigen keten. */
+function pickQuizChains(){
   const nick = myNick().toLowerCase();
-
-  const mine = st =>
-    (st.uid && st.uid === String(userId)) ||
-    st.nickname.toLowerCase() === nick;
-
-  const lastId = (store.get("sketchChainLast_"+code) || "").split("|")[1];
-
-  // Eerst de keten waarin je zelf de raadronde hebt.
-  const guessed = allChains.filter(x => x.guess && x.steps.length);
-
-  let chain =
-    (lastId && guessed.find(x => x.id === String(lastId))) ||
-    guessed.find(x => x.guess.uid === String(userId)) ||
-    guessed.find(x => x.guess.nickname.toLowerCase() === nick);
-
-  if(chain) return chain;
-
-  // Anders een keten van een andere speler.
-  chain = allChains.find(x =>
-    x.steps.length &&
-    x.owner.toLowerCase() !== nick &&
-    !x.steps.some(mine)
-  );
-
-  if(chain) return chain;
-
-  // Laatste terugvaloptie: iedere beschikbare keten.
-  return allChains.find(x => x.steps.length) || null;
+  return allChains
+    .filter(x => x.steps.length && x.owner.toLowerCase() !== nick)
+    .sort((a,b) => a.owner.localeCompare(b.owner) || a.id.localeCompare(b.id));
 }
 async function loadResults(){
   if(resultsLoading) return;
@@ -670,21 +647,13 @@ async function loadResults(){
     if(!allChains.length) throw new Error("Geen resultaten gevonden.");
     joinChannel();
     quizIndex = 0; quizAnswered = false;
+    myQuizChains = pickQuizChains();
+    if(!myQuizChains.length) throw new Error("Er zijn geen tekenketens van andere spelers gevonden.");
     if(store.get("sketchChainQuizDone_"+code) === "true"){
       quizScore = Number(store.get("sketchChainScore_"+code)) || 0; finishQuiz(false);
     }else{
-myQuizChain = pickQuizChain();
-
-if(!myQuizChain){
-  show("quiz");
-  $("quizStatus").textContent =
-    "Er kon geen tekenketen worden gevonden. Probeer opnieuw.";
-  $("quizRetryBtn").classList.remove("hidden");
-  $("quizCheckBtn").classList.add("hidden");
-  return;
-}
-
-await startPhotoQuiz();
+      quizScore = 0;
+      await startPhotoQuiz();
     }
   }catch(e){
     show("quiz");
@@ -704,35 +673,37 @@ async function startPhotoQuiz(){
   await renderPhotoQuizQuestion();
 }
 async function renderPhotoQuizQuestion(){
-  const chain = myQuizChain; if(!chain) return;
+  const chain = myQuizChains[quizIndex]; if(!chain) return;
   quizAnswered = false; quizSelected = -1;
+  $("quizProgress").textContent = `Foto ${quizIndex+1} van ${myQuizChains.length}`;
+  $("quizNextBtn").textContent = quizIndex === myQuizChains.length-1 ? "Klaar" : "Volgende speler";
   $("photoChoices").replaceChildren(); $("quizDrawing").replaceChildren();
   const last = chain.steps[chain.steps.length-1];
   if(last?.drawing?.length) drawSaved($("quizDrawing"), last.drawing);
   else $("quizDrawing").textContent = "Geen laatste tekening beschikbaar.";
   $("quizStatus").textContent = "De 10 keuzefoto's worden geladen…";
   try{
-    let saved = null;
-    try{ saved = JSON.parse(store.get("sketchChainQuizState_"+code) || "null"); }catch{}
+    let saved = {byChain:{}};
+    try{ saved = JSON.parse(store.get("sketchChainQuizState_"+code) || "null") || saved; }catch{}
+    if(!saved.byChain || typeof saved.byChain !== "object") saved.byChain = {};
+    const questionState = saved.byChain[chain.id] || {};
     let options = null, answered = -1;
-    if(Array.isArray(saved?.options) && saved.options.length === 10){
-      const cleaned = saved.options.map(cleanPhoto);
+    if(Array.isArray(questionState.options) && questionState.options.length === 10){
+      const cleaned = questionState.options.map(cleanPhoto);
       if(cleaned.every(Boolean) && cleaned.some(p => p.url === chain.photo.url)){
-        options = cleaned; answered = Number.isInteger(saved.answered) ? saved.answered : -1;
+        options = cleaned; answered = Number.isInteger(questionState.answered) ? questionState.answered : -1;
       }
     }
     if(!options){
-      // keuzefoto's lijken op het origineel: zelfde onderwerp of dezelfde groep
+      // Alle 10 foto's horen bij exact dezelfde herkende categorie.
       const topic = photoTopic(chain.photo);
-
-if(!topic){
-  throw new Error("De categorie van de originele foto kon niet worden vastgesteld. Probeer opnieuw.");
-}
-
-const distractors = await fetchPhotos(9, [chain.photo.url], [topic]);
+      if(!topic) throw new Error("De categorie van een originele foto kon niet worden vastgesteld.");
+      const distractors = await fetchPhotos(9, [chain.photo.url], [topic]);
       options = shuffle([chain.photo, ...distractors]);
-      store.set("sketchChainQuizState_"+code, JSON.stringify({options, answered:-1}));
+      saved.byChain[chain.id] = {options, answered:-1, correct:false};
+      store.set("sketchChainQuizState_"+code, JSON.stringify(saved));
     }
+    quizScore = Object.values(saved.byChain).filter(q => q && q.answered >= 0 && q.correct === true).length;
     quizOptions = options;
     quizCorrect = quizOptions.findIndex(p => p.url === chain.photo.url);
     const buttons = quizOptions.map((photo,i) => {
@@ -757,9 +728,16 @@ function selectPhoto(i){
 function checkPhoto(restore=false){
   if(quizAnswered || quizSelected < 0) return;
   quizAnswered = true;
+  const chain = myQuizChains[quizIndex];
   const i = quizSelected, ok = i === quizCorrect;
-  quizScore = ok ? 1 : 0;
-  if(!restore) store.set("sketchChainQuizState_"+code, JSON.stringify({options:quizOptions, answered:i}));
+  let saved = {byChain:{}};
+  try{ saved = JSON.parse(store.get("sketchChainQuizState_"+code) || "null") || saved; }catch{}
+  if(!saved.byChain || typeof saved.byChain !== "object") saved.byChain = {};
+  if(!restore){
+    saved.byChain[chain.id] = {options:quizOptions, answered:i, correct:ok};
+    store.set("sketchChainQuizState_"+code, JSON.stringify(saved));
+  }
+  quizScore = Object.values(saved.byChain).filter(q => q && q.answered >= 0 && q.correct === true).length;
   const btns = [...$("photoChoices").children];
   btns.forEach(b => { b.disabled = true; b.classList.remove("selected"); });
   btns[i].classList.add(ok ? "correct" : "wrong");
@@ -770,14 +748,14 @@ function checkPhoto(restore=false){
 function finishQuiz(save){
   if(save){ store.set("sketchChainQuizDone_"+code,"true"); store.set("sketchChainScore_"+code,String(quizScore)); }
   quizDoneLocal = true;
-  doneMap[String(userId)] = {n:myNick(), sc:quizScore ? 1 : 0};
+  doneMap[String(userId)] = {n:myNick(), sc:quizScore, max:myQuizChains.length};
   announceDone();
   if(rev) renderReveal(); else renderWait();
 }
 
 /* Live synchronisatie via Supabase Realtime (broadcast, geen tabel nodig) */
 function send(event, payload){ if(channel && channelReady) channel.send({type:"broadcast", event, payload}); }
-function announceDone(){ send("done",{u:String(userId), n:myNick(), sc:quizScore ? 1 : 0}); }
+function announceDone(){ send("done",{u:String(userId), n:myNick(), sc:quizScore, max:myQuizChains.length}); }
 function joinChannel(){
   if(channel || !db || !code) return;
   channel = db.channel("sketchchain-"+code,{config:{broadcast:{self:true}}});
@@ -793,7 +771,7 @@ function joinChannel(){
 function leaveChannel(){ try{ if(channel && db) db.removeChannel(channel); }catch{} channel = null; channelReady = false; }
 function onDone(p){
   if(typeof p?.u !== "string" || Object.keys(doneMap).length > 30) return;
-  doneMap[p.u.slice(0,64)] = {n: clip(p.n,20) || "Speler", sc: p.sc === 1 ? 1 : 0};
+  doneMap[p.u.slice(0,64)] = {n: clip(p.n,20) || "Speler", sc: Math.max(0,Math.min(12,Number(p.sc)||0)), max: Math.max(0,Math.min(12,Number(p.max)||0))};
   if(!$("wait").classList.contains("hidden")) updateWait();
 }
 function onRev(p){
@@ -853,7 +831,7 @@ function renderReveal(){
   if(rev.end){
     $("revLabel").textContent = "Einde"; $("revStep").textContent = "Scorebord"; $("revTitle").textContent = "Wie herkende de foto?";
     const rows = Object.values(doneMap).sort((x,y) => y.sc - x.sc || x.n.localeCompare(y.n));
-    stage.append(...rows.map(r => el("div",{className:"score-row"+(r.sc ? " win" : "")}, el("span",{textContent:r.n}), el("b",{textContent:r.sc ? "✔ goed" : "✘ fout"}))));
+    stage.append(...rows.map(r => el("div",{className:"score-row"+(r.sc ? " win" : "")}, el("span",{textContent:r.n}), el("b",{textContent:`${r.sc}/${r.max} goed`}))));
   }else{
     const c = Math.min(rev.c, allChains.length-1), ch = allChains[c], st = Math.min(rev.s, ch.steps.length);
     $("revLabel").textContent = `Keten ${c+1} van ${allChains.length}`;
@@ -890,7 +868,7 @@ function clearDrafts(){
 function resetGameLocal(){
   clearTimer(); clearDrafts(); leaveChannel();
   if(code){ ["sketchChain_","sketchChainLast_","sketchChainQuizDone_","sketchChainScore_","sketchChainQuizState_"].forEach(k => store.del(k+code)); }
-  currentTurn = null; submitted = false; resultsLoading = false; quizDoneLocal = false; myQuizChain = null; allChains = [];
+  currentTurn = null; submitted = false; resultsLoading = false; quizDoneLocal = false; myQuizChains = []; allChains = [];
   doneMap = {}; rev = null; quizIndex = 0; quizScore = 0; quizAnswered = false; quizSelected = -1; strokes = []; activeStroke = null; myChainId = null;
   guessSent = "";
 }
@@ -950,10 +928,18 @@ $("startBtn").onclick = startGame;
 $("leaveBtn").onclick = resetLocal;
 document.querySelectorAll(".leaveBtn").forEach(b => b.onclick = resetLocal);
 $("quizCheckBtn").onclick = () => checkPhoto(false);
-$("quizNextBtn").onclick = () => finishQuiz(true);
+$("quizNextBtn").onclick = async () => {
+  if(quizIndex < myQuizChains.length-1){
+    quizIndex++;
+    $("quizNextBtn").classList.add("hidden");
+    $("quizCheckBtn").classList.remove("hidden");
+    $("quizCheckBtn").disabled = true;
+    await renderPhotoQuizQuestion();
+  }else finishQuiz(true);
+};
 $("quizRetryBtn").onclick = async () => {
   $("quizRetryBtn").classList.add("hidden");
-  if(!myQuizChain) await loadResults();
+  if(!myQuizChains.length) await loadResults();
   else{ $("quizCheckBtn").classList.remove("hidden"); $("quizCheckBtn").disabled = true; await renderPhotoQuizQuestion(); }
 };
 $("startRevealBtn").onclick = () => hostSet({c:0,s:0});
